@@ -12,12 +12,16 @@ import gleam/time/calendar
 import gleam/time/duration
 import gleam/time/timestamp
 import mist
+import sqlight
 import volley/cache.{type Cache}
 import volley/ffvb.{type Match}
 import volley/ics
 import volley/incidents
+import volley/push_api
 import volley/salle
 import volley/standings.{type Table}
+import volley/store
+import volley/webpush
 import wisp
 import wisp/wisp_mist
 
@@ -41,6 +45,8 @@ type Stores {
     matches: Cache(List(Match)),
     standings: Cache(List(Table)),
     addresses: Cache(String),
+    db: sqlight.Connection,
+    vapid: Option(webpush.Vapid),
   )
 }
 
@@ -55,7 +61,17 @@ pub fn main() {
   let assert Ok(matches) = cache.start(clubs_kept)
   let assert Ok(tables) = cache.start(clubs_kept)
   let assert Ok(addresses) = cache.start(addresses_kept)
-  let stores = Stores(matches:, standings: tables, addresses:)
+  let assert Ok(db) = store.open(database_path())
+  let vapid = case webpush.vapid_from_env() {
+    Ok(vapid) -> Some(vapid)
+    Error(_) -> {
+      wisp.log_warning(
+        "VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY is missing: match reminders are off",
+      )
+      None
+    }
+  }
+  let stores = Stores(matches:, standings: tables, addresses:, db:, vapid:)
   process.spawn_unlinked(fn() { warm_addresses(stores) })
 
   let assert Ok(_) =
@@ -67,6 +83,16 @@ pub fn main() {
     |> mist.start
 
   process.sleep_forever()
+}
+
+@external(erlang, "volley_ffi", "getenv")
+fn getenv(name: String) -> Result(String, Nil)
+
+fn database_path() -> String {
+  case getenv("VOLLEY_DB") {
+    Ok(path) if path != "" -> path
+    _ -> "/data/volley.sqlite"
+  }
 }
 
 /// Nothing signs a cookie or a session, so a fresh key per boot is safe.
@@ -83,8 +109,34 @@ fn handle_request(stores: Stores, req: wisp.Request) -> wisp.Response {
     ["api", "matches"] -> matches(stores, req)
     ["api", "standings"] -> ranking(stores.standings, req)
     ["api", "calendar.ics"] -> feed(stores.matches, req)
+    ["api", "push", ..] -> push(stores, req)
     _ -> wisp.not_found()
   }
+}
+
+/// Reminders cover the home club only, whatever `?club=` says.
+fn push(stores: Stores, req: wisp.Request) -> wisp.Response {
+  let calendar = fn() {
+    let fetch = fn() { ffvb.fetch(ffvb.club_code) }
+    case
+      current(
+        "calendar " <> ffvb.club_code,
+        stores.matches,
+        ffvb.club_code,
+        fetch,
+      )
+    {
+      Ok(#(fetched, _, _)) -> fetched
+      Error(_) -> []
+    }
+  }
+  let send = fn(target, payload) {
+    case stores.vapid {
+      Some(vapid) -> webpush.send(target, payload, vapid)
+      None -> webpush.Failed("no VAPID keys")
+    }
+  }
+  push_api.handle(req, stores.db, stores.vapid, calendar, send)
 }
 
 /// `?club=<FFVB code>` picks another club; without it, ours.
