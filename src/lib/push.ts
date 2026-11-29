@@ -53,11 +53,12 @@ export async function followed(): Promise<string[] | "club" | null> {
   return championships.length ? championships : "club"
 }
 
-/** Replaces what this device follows; no championship means the whole club. */
-export async function follow(championships: string[]): Promise<void> {
+/**
+ * Replaces what this device follows; no championship means the whole club.
+ * `key` is the one `pushKey()` returned, so a tap costs no extra rate-limited request.
+ */
+export async function follow(championships: string[], key: string): Promise<void> {
   if ((await Notification.requestPermission()) !== "granted") throw new PushError(0)
-  const key = await pushKey()
-  if (!key) throw new PushError(503)
   const manager = await pushManager()
   const options = { userVisibleOnly: true, applicationServerKey: base64UrlToBytes(key) }
   let subscription: PushSubscription

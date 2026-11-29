@@ -25,6 +25,7 @@ const ICONS = {
 }
 
 const support = pushSupport()
+const serverKey = ref<string | null>(null)
 const shown = ref(false)
 const blocked = ref(false)
 const following = ref<string[] | "club" | null>(null)
@@ -34,10 +35,11 @@ const error = ref<string | null>(null)
 onMounted(async () => {
   if (support === "unsupported") return
   try {
-    if (!(await pushKey())) return
+    serverKey.value = await pushKey()
   } catch {
     return
   }
+  if (!serverKey.value) return
   shown.value = true
   if (support !== "supported") return
   blocked.value = Notification.permission === "denied"
@@ -62,7 +64,10 @@ const canAddShown = computed(() => {
   return props.competitions.some((key) => !current.includes(key))
 })
 
+// Buttons stay enabled while busy: a disabled button loses focus, and the CSS
+// dropdown closes before the error line can show.
 async function run(failure: string, action: () => Promise<string[] | "club" | null>) {
+  if (busy.value) return
   busy.value = true
   error.value = null
   try {
@@ -83,7 +88,7 @@ const CHANGE_FAILED = "Impossible de modifier les rappels pour l'instant."
 
 // No championship sent means the whole club, which then covers anything shown.
 async function subscribe(keys: string[]) {
-  await follow(keys)
+  await follow(keys, serverKey.value ?? "")
   return keys.length ? keys : "club"
 }
 
@@ -157,7 +162,7 @@ function remove(key: string) {
                 type="button"
                 class="btn btn-square btn-ghost btn-sm"
                 :aria-label="`Retirer ${key === 'club' ? 'Toutes les équipes' : label(key)}`"
-                :disabled="busy"
+                :aria-disabled="busy"
                 @click="remove(key)"
               >
                 <TablerIcon class="size-4" :paths="ICONS.x" />
@@ -166,7 +171,7 @@ function remove(key: string) {
           </ul>
           <ul v-if="canAddShown" class="menu w-full p-0 pt-1">
             <li>
-              <button type="button" :disabled="busy" @click="addShown">
+              <button type="button" :aria-disabled="busy" @click="addShown">
                 <TablerIcon class="size-5" :paths="ICONS.plus" />
                 Ajouter les championnats affichés
               </button>
@@ -176,7 +181,7 @@ function remove(key: string) {
 
         <ul v-else class="menu w-full p-0">
           <li>
-            <button type="button" class="items-start" :disabled="busy" @click="activate">
+            <button type="button" class="items-start" :aria-disabled="busy" @click="activate">
               <TablerIcon class="mt-0.5 size-5 shrink-0" :paths="ICONS.bell" />
               <span class="text-left">Activer pour {{ agendaLabel }}</span>
             </button>

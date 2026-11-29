@@ -47,7 +47,7 @@ describe("ReminderMenu", () => {
 
     await button(wrapper, "Activer pour Nationale 2 Masculine · Poule B").trigger("click")
     await flushPromises()
-    expect(push.follow).toHaveBeenCalledWith(["2MB"])
+    expect(push.follow).toHaveBeenCalledWith(["2MB"], "AQID")
     expect(wrapper.text()).toContain("Rappels activés")
   })
 
@@ -59,7 +59,7 @@ describe("ReminderMenu", () => {
 
     await button(wrapper, "Ajouter les championnats affichés").trigger("click")
     await flushPromises()
-    expect(push.follow).toHaveBeenCalledWith(["2MB", "PFA"])
+    expect(push.follow).toHaveBeenCalledWith(["2MB", "PFA"], "AQID")
   })
 
   it("adds nothing when the shown championships are the followed ones", async () => {
@@ -81,7 +81,7 @@ describe("ReminderMenu", () => {
 
     await wrapper.get(`[aria-label="Retirer ${labels.PFA}"]`).trigger("click")
     await flushPromises()
-    expect(push.follow).toHaveBeenCalledWith(["2MB"])
+    expect(push.follow).toHaveBeenCalledWith(["2MB"], "AQID")
 
     await wrapper.get(`[aria-label="Retirer ${labels["2MB"]}"]`).trigger("click")
     await flushPromises()
@@ -94,8 +94,28 @@ describe("ReminderMenu", () => {
     const wrapper = await menu(["2MB"])
     await button(wrapper, "Activer pour").trigger("click")
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).not.toBe("")
+    expect(wrapper.get('[role="alert"]').text()).toBe(
+      "Trop de demandes, réessayez dans une minute.",
+    )
     expect(wrapper.text()).toContain("Rappels de match")
+  })
+
+  // A disabled button drops focus, and the CSS dropdown closes over the error line.
+  it("keeps the tapped button enabled while the request runs", async () => {
+    let finish = () => {}
+    vi.mocked(push.follow).mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
+    const wrapper = await menu(["2MB"])
+    const activate = button(wrapper, "Activer pour")
+
+    await activate.trigger("click")
+    expect(activate.attributes("disabled")).toBeUndefined()
+    expect(activate.attributes("aria-disabled")).toBe("true")
+
+    await activate.trigger("click")
+    expect(push.follow).toHaveBeenCalledTimes(1)
+
+    finish()
+    await flushPromises()
   })
 
   it("asks iPhone users to add the site to the home screen", async () => {

@@ -82,14 +82,11 @@ describe("pushSupport", () => {
 describe("follow", () => {
   it("subscribes with the server key and posts the subscription", async () => {
     const pushManager = stubBrowser()
-    const fetch = stubFetch((url) =>
-      url === "/api/push/key"
-        ? Response.json({ key: "AQID" })
-        : new Response(null, { status: 204 }),
-    )
+    const fetch = stubFetch(() => new Response(null, { status: 204 }))
 
-    await follow(["2MB"])
+    await follow(["2MB"], "AQID")
 
+    expect(fetch).toHaveBeenCalledTimes(1)
     expect(pushManager.subscribe).toHaveBeenCalledWith({
       userVisibleOnly: true,
       applicationServerKey: new Uint8Array([1, 2, 3]),
@@ -106,13 +103,9 @@ describe("follow", () => {
   it("replaces a browser subscription made under an older server key", async () => {
     const pushManager = stubBrowser(subscription)
     pushManager.subscribe.mockRejectedValueOnce(new DOMException("other key", "InvalidStateError"))
-    stubFetch((url) =>
-      url === "/api/push/key"
-        ? Response.json({ key: "AQID" })
-        : new Response(null, { status: 204 }),
-    )
+    stubFetch(() => new Response(null, { status: 204 }))
 
-    await follow(["2MB"])
+    await follow(["2MB"], "AQID")
 
     expect(subscription.unsubscribe).toHaveBeenCalled()
     expect(pushManager.subscribe).toHaveBeenCalledTimes(2)
@@ -124,21 +117,17 @@ describe("follow", () => {
       permission: "default",
       requestPermission: async () => "default",
     })
-    stubFetch(() => Response.json({ key: "AQID" }))
+    stubFetch(() => new Response(null, { status: 204 }))
 
-    await expect(follow([])).rejects.toThrow()
+    await expect(follow([], "AQID")).rejects.toThrow()
     expect(pushManager.subscribe).not.toHaveBeenCalled()
   })
 
   it("fails on a rate-limited answer", async () => {
     stubBrowser()
-    stubFetch((url) =>
-      url === "/api/push/key"
-        ? Response.json({ key: "AQID" })
-        : new Response(null, { status: 429 }),
-    )
+    stubFetch(() => new Response(null, { status: 429 }))
 
-    await expect(follow([])).rejects.toMatchObject({ status: 429 })
+    await expect(follow([], "AQID")).rejects.toMatchObject({ status: 429 })
   })
 })
 
