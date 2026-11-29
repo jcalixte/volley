@@ -11,7 +11,13 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
       const open = windows.find((w) => new URL(w.url).origin === self.location.origin)
-      return open ? open.navigate(url).then((w) => w.focus()) : clients.openWindow(url)
+      if (!open) return clients.openWindow(url)
+      // navigate() rejects on a window this worker does not control (first visit,
+      // tab left open since before install) and resolves null cross-origin.
+      return open.navigate(url).then(
+        (w) => (w ? w.focus() : clients.openWindow(url)),
+        () => clients.openWindow(url),
+      )
     }),
   )
 })
