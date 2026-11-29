@@ -7,6 +7,7 @@ import PrintSummary from "@/components/PrintSummary.vue"
 import NextMatchCard from "@/components/NextMatchCard.vue"
 import ThemeToggle from "@/components/ThemeToggle.vue"
 import AgendaMenu from "@/components/AgendaMenu.vue"
+import ReminderMenu from "@/components/ReminderMenu.vue"
 import ClubLink from "@/components/ClubLink.vue"
 import TablerIcon from "@/components/TablerIcon.vue"
 import { monthLabel, relativeTime, shortDate } from "@/lib/format"
@@ -144,6 +145,10 @@ const shownTeams = computed(() =>
 
 const teamColors = computed(() =>
   Object.fromEntries(competitions.value.map((entry) => [entry.key, entry.color])),
+)
+
+const teamLabels = computed(() =>
+  Object.fromEntries(competitions.value.map((entry) => [entry.key, entry.label])),
 )
 
 const inCompetition = computed(() =>
@@ -370,6 +375,7 @@ function rankingLabel(key: string, fallback: string): string {
             :label="agendaLabel"
             :colors="activeCompetitions.map((key) => teamColors[key])"
           />
+          <ReminderMenu v-if="homeClub" :competitions="activeCompetitions" :labels="teamLabels" />
         </div>
 
         <div role="tablist" class="tabs-box tabs mb-4 flex-nowrap overflow-x-auto print:hidden">

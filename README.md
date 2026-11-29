@@ -18,7 +18,8 @@ cnclub=0941410&cal_saison=2026/2027&typ_edition=E&type=RES
 It answers with a `;`-separated, windows-1252 file — 98 rows for 2026/2027 — carrying
 fixtures and results in the same shape: the `Set` and `Score` columns are empty until a
 match is played, then filled in. Re-fetching that one file is the whole update mechanism.
-There is no scraper, no scheduled job and no database.
+There is no scraper, and the calendar itself needs no scheduled job and no database; only
+the match reminders below keep a small SQLite file.
 
 The backend fetches it at most every 15 minutes on weekends, when nearly every match is
 played, and every 6 hours on weekdays. It keeps the last good response indefinitely so that
@@ -28,7 +29,7 @@ an FFVB outage degrades to a slightly old calendar rather than an error page.
 
 ```
 src/            Vue 3 SPA — the page
-backend/        Gleam (wisp + mist) — GET /api/matches, /api/standings
+backend/        Gleam (wisp + mist) — GET /api/matches, /api/standings, /api/push/*
 nginx.conf      serves the SPA and proxies /api to the backend
 ```
 
@@ -166,6 +167,34 @@ string, which keeps the boundary days unambiguous — no timezone is involved.
 Team names are not a usable grouping key: two different squads both appear as
 "VIE AU GRAND AIR DE ST MAUR", and "… 2" plays both a men's and a women's championship.
 The poule is the identity.
+
+## Match reminders
+
+The bell next to "Ajouter à mon agenda" turns on a web push the day before each match, from
+11:00 Paris time, for the picked championships or, with none picked, the whole club. It
+shows on our club's page only. Permission is asked on tap; on iPhone the site must first
+be added to the home screen. A device can later add the championships on screen or remove
+them one by one; removing the last one unsubscribes it.
+
+The backend checks every 5 minutes for matches due tomorrow and sends each reminder once
+per device, retrying missed sends until 20:00. Subscriptions and sent reminders live in a
+SQLite file at `VOLLEY_DB`, `/data/volley.sqlite` by default, on the same volume as the
+incident log. For local development, point it somewhere writable:
+
+```bash
+VOLLEY_DB=/tmp/volley.sqlite gleam run
+```
+
+Pushes are signed with a VAPID key pair from `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`
+(base64url, no padding). Without them the API answers `503` on `/api/push/key`, the bell
+stays hidden and the calendar works as before. Generate a pair with:
+
+```bash
+erl -noshell -eval '{Pub, Priv} = crypto:generate_key(ecdh, prime256v1), io:format("VAPID_PUBLIC_KEY=~s~nVAPID_PRIVATE_KEY=~s~n", [base64:encode(Pub, #{mode => urlsafe, padding => false}), base64:encode(Priv, #{mode => urlsafe, padding => false})]), halt().'
+```
+
+Keep the pair stable: push services refuse reminders to devices that subscribed under
+another key.
 
 ## Develop
 
