@@ -1,8 +1,9 @@
 //// Sends each match reminder once, from 11:00 Paris time the day before.
 
 import gleam/bool
+import gleam/int
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/time/timestamp.{type Timestamp}
 import sqlight
 import volley/ffvb.{type Match}
@@ -34,22 +35,52 @@ pub fn in_window(minutes: Int) -> Bool {
   minutes >= 660 && minutes < 1200
 }
 
-pub fn tick(deps: Deps, now: Timestamp) -> Summary {
+/// `refreshed_on` is the Paris date of the last forced FFVB refresh, threaded
+/// from one tick to the next: a send that keeps failing must not refetch the
+/// calendar every 5 minutes. Returns the date to pass to the next tick.
+pub fn tick(
+  deps: Deps,
+  now: Timestamp,
+  refreshed_on: Option(String),
+) -> #(Summary, Option(String)) {
   let #(today, minutes) = paris.local(now)
-  use <- bool.guard(!in_window(minutes), nothing)
+  use <- bool.guard(!in_window(minutes), #(nothing, refreshed_on))
   let tomorrow = paris.add_days(today, 1)
 
-  // A quiet day costs no FFVB request: only refresh when a send is due.
-  let summary = case has_unsent(deps, deps.matches(False), tomorrow) {
-    False -> nothing
-    True ->
-      reminder.due(deps.matches(True), tomorrow)
-      |> list.fold(nothing, fn(summary, match) {
-        send_match(deps, match, summary)
-      })
+  // A quiet day costs no FFVB request: only refresh when a send is due, and
+  // at most once a day.
+  let cached = deps.matches(False)
+  let #(summary, refreshed_on) = case has_unsent(deps, cached, tomorrow) {
+    False -> #(nothing, refreshed_on)
+    True -> {
+      let #(matches, refreshed_on) = case refreshed_on == Some(today) {
+        True -> #(cached, refreshed_on)
+        False -> #(deps.matches(True), Some(today))
+      }
+      let #(summary, first_failure) =
+        reminder.due(matches, tomorrow)
+        |> list.fold(#(nothing, None), fn(acc, match) {
+          send_match(deps, match, acc)
+        })
+      record_failures(summary, first_failure)
+      #(summary, refreshed_on)
+    }
   }
   store.prune_sent(deps.db, paris.add_days(today, -7))
-  summary
+  #(summary, refreshed_on)
+}
+
+/// One line per tick, not per subscriber: a changed VAPID key fails them all.
+fn record_failures(summary: Summary, first_failure: Option(String)) -> Nil {
+  case first_failure {
+    None -> Nil
+    Some(reason) ->
+      incidents.record(
+        document: "push reminders",
+        served: "retry next tick",
+        reason: int.to_string(summary.failed) <> " failed, first: " <> reason,
+      )
+  }
 }
 
 fn has_unsent(deps: Deps, matches: List(Match), date: String) -> Bool {
@@ -70,29 +101,32 @@ fn unsent(deps: Deps, match: Match) -> List(store.Subscription) {
   })
 }
 
-fn send_match(deps: Deps, match: Match, summary: Summary) -> Summary {
+fn send_match(
+  deps: Deps,
+  match: Match,
+  acc: #(Summary, Option(String)),
+) -> #(Summary, Option(String)) {
   let payload =
     reminder.for_match(match, deps.address(match)) |> reminder.to_json
-  use summary, subscription <- list.fold(unsent(deps, match), summary)
+  use #(summary, first_failure), subscription <- list.fold(
+    unsent(deps, match),
+    acc,
+  )
   let endpoint = subscription.target.endpoint
   let summary = Summary(..summary, due: summary.due + 1)
   case deps.send(subscription.target, payload) {
     webpush.Delivered -> {
       store.mark_sent(deps.db, match.code, match.date, endpoint)
-      Summary(..summary, sent: summary.sent + 1)
+      #(Summary(..summary, sent: summary.sent + 1), first_failure)
     }
     webpush.Gone -> {
       store.delete(deps.db, endpoint)
-      Summary(..summary, gone: summary.gone + 1)
+      #(Summary(..summary, gone: summary.gone + 1), first_failure)
     }
-    webpush.Failed(reason) -> {
-      incidents.record(
-        document: "push " <> match.code,
-        served: "retry next tick",
-        reason:,
-      )
-      Summary(..summary, failed: summary.failed + 1)
-    }
+    webpush.Failed(reason) -> #(
+      Summary(..summary, failed: summary.failed + 1),
+      option.or(first_failure, Some(reason)),
+    )
   }
 }
 

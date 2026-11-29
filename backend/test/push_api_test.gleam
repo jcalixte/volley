@@ -128,7 +128,7 @@ pub fn handle_roundtrip_test() {
   let assert Ok(db) = store.open(":memory:")
   let vapid = Some(Vapid(public_key: <<4, 1, 2>>, private_key: <<1>>))
   let call = fn(request) {
-    push_api.handle(request, db, vapid, fn() { [fixture()] }, fn(_, _) {
+    push_api.handle(request, Some(db), vapid, fn() { [fixture()] }, fn(_, _) {
       Failed("offline")
     })
   }
@@ -166,8 +166,21 @@ pub fn handle_without_vapid_is_unavailable_test() {
   let response =
     push_api.handle(
       simulate.request(http.Get, "/api/push/key"),
-      db,
+      Some(db),
       None,
+      fn() { [] },
+      fn(_, _) { Failed("offline") },
+    )
+  assert response.status == 503
+}
+
+pub fn handle_without_database_is_unavailable_test() {
+  let vapid = Some(Vapid(public_key: <<4, 1, 2>>, private_key: <<1>>))
+  let response =
+    push_api.handle(
+      simulate.request(http.Get, "/api/push/key"),
+      None,
+      vapid,
       fn() { [] },
       fn(_, _) { Failed("offline") },
     )

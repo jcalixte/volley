@@ -13,6 +13,11 @@ fn at_eleven() -> Timestamp {
   timestamp.from_unix_seconds(1_796_378_400)
 }
 
+// 1796464800 is 2026-12-05T10:00:00Z: 11:00 in Paris the next day.
+fn next_day_at_eleven() -> Timestamp {
+  timestamp.from_unix_seconds(1_796_464_800)
+}
+
 // 1796378700 is 2026-12-04T10:05:00Z: 11:05 in Paris.
 fn at_eleven_five() -> Timestamp {
   timestamp.from_unix_seconds(1_796_378_700)
@@ -111,12 +116,12 @@ pub fn job_sends_once_test() {
   let forced = process.new_subject()
   let deps = deps(db, sent, forced, Delivered)
 
-  let summary = reminder_job.tick(deps, at_eleven())
+  let #(summary, _) = reminder_job.tick(deps, at_eleven(), None)
   let payload = reminder.for_match(match(), None) |> reminder.to_json
   assert drain(sent) == [#(whole_club, payload)]
   assert summary == reminder_job.Summary(due: 1, sent: 1, gone: 0, failed: 0)
 
-  let summary = reminder_job.tick(deps, at_eleven_five())
+  let #(summary, _) = reminder_job.tick(deps, at_eleven_five(), None)
   assert drain(sent) == []
   assert summary == reminder_job.Summary(due: 0, sent: 0, gone: 0, failed: 0)
 }
@@ -126,8 +131,12 @@ pub fn job_waits_until_eleven_test() {
   let sent = process.new_subject()
   let forced = process.new_subject()
 
-  let summary =
-    reminder_job.tick(deps(db, sent, forced, Delivered), at_ten_fifty_five())
+  let #(summary, _) =
+    reminder_job.tick(
+      deps(db, sent, forced, Delivered),
+      at_ten_fifty_five(),
+      None,
+    )
   assert drain(sent) == []
   assert drain(forced) == []
   assert summary == reminder_job.Summary(due: 0, sent: 0, gone: 0, failed: 0)
@@ -139,10 +148,11 @@ pub fn job_forces_refresh_only_when_something_is_due_test() {
   let forced = process.new_subject()
   let deps = deps(db, sent, forced, Delivered)
 
-  reminder_job.tick(deps, at_eleven())
+  let #(_, refreshed_on) = reminder_job.tick(deps, at_eleven(), None)
   assert drain(forced) == [Nil]
+  assert refreshed_on == Some("2026-12-04")
 
-  reminder_job.tick(deps, at_eleven_five())
+  reminder_job.tick(deps, at_eleven_five(), refreshed_on)
   assert drain(forced) == []
 }
 
@@ -151,19 +161,55 @@ pub fn job_retries_after_transient_failure_test() {
   let sent = process.new_subject()
   let forced = process.new_subject()
 
-  let summary =
-    reminder_job.tick(deps(db, sent, forced, Failed("500")), at_eleven())
+  let #(summary, refreshed_on) =
+    reminder_job.tick(deps(db, sent, forced, Failed("500")), at_eleven(), None)
   assert summary == reminder_job.Summary(due: 1, sent: 0, gone: 0, failed: 1)
   let payload = reminder.for_match(match(), None) |> reminder.to_json
   assert drain(sent) == [#(whole_club, payload)]
   assert !store.was_sent(db, "2MB001", "2026-12-05", whole_club)
   assert store.find(db, whole_club) != None
 
-  let summary =
-    reminder_job.tick(deps(db, sent, forced, Delivered), at_eleven_five())
+  let #(summary, _) =
+    reminder_job.tick(
+      deps(db, sent, forced, Delivered),
+      at_eleven_five(),
+      refreshed_on,
+    )
   assert summary == reminder_job.Summary(due: 1, sent: 1, gone: 0, failed: 0)
   assert drain(sent) == [#(whole_club, payload)]
   assert store.was_sent(db, "2MB001", "2026-12-05", whole_club)
+}
+
+pub fn job_forces_refresh_once_a_day_while_failing_test() {
+  let db = database()
+  let sent = process.new_subject()
+  let forced = process.new_subject()
+  let deps = deps(db, sent, forced, Failed("403"))
+
+  let #(summary, refreshed_on) = reminder_job.tick(deps, at_eleven(), None)
+  assert summary.failed == 1
+  assert drain(forced) == [Nil]
+
+  let #(summary, refreshed_on) =
+    reminder_job.tick(deps, at_eleven_five(), refreshed_on)
+  assert summary.failed == 1
+  assert drain(forced) == []
+  assert refreshed_on == Some("2026-12-04")
+
+  // The next day, the subscriber is still unsent for a match on 2026-12-06.
+  let next_day_deps =
+    Deps(..deps, matches: fn(force) {
+      case force {
+        True -> process.send(forced, Nil)
+        False -> Nil
+      }
+      [Match(..match(), code: "2MB002", date: "2026-12-06")]
+    })
+  let #(summary, refreshed_on) =
+    reminder_job.tick(next_day_deps, next_day_at_eleven(), refreshed_on)
+  assert summary.failed == 1
+  assert drain(forced) == [Nil]
+  assert refreshed_on == Some("2026-12-05")
 }
 
 pub fn job_deletes_gone_subscription_test() {
@@ -171,7 +217,8 @@ pub fn job_deletes_gone_subscription_test() {
   let sent = process.new_subject()
   let forced = process.new_subject()
 
-  let summary = reminder_job.tick(deps(db, sent, forced, Gone), at_eleven())
+  let #(summary, _) =
+    reminder_job.tick(deps(db, sent, forced, Gone), at_eleven(), None)
   assert summary == reminder_job.Summary(due: 1, sent: 0, gone: 1, failed: 0)
   assert store.find(db, whole_club) == None
   assert store.find(db, juniors) != None

@@ -102,14 +102,14 @@ fn key(text: String, size: Int) -> Result(BitArray, String) {
 
 pub fn handle(
   req: wisp.Request,
-  db: sqlight.Connection,
+  db: Option(sqlight.Connection),
   vapid: Option(Vapid),
   matches: fn() -> List(Match),
   send: fn(Target, String) -> Outcome,
 ) -> wisp.Response {
-  case vapid {
-    None -> wisp.response(503)
-    Some(vapid) ->
+  case db, vapid {
+    None, _ | _, None -> wisp.response(503)
+    Some(db), Some(vapid) ->
       case wisp.path_segments(req), req.method {
         ["api", "push", "key"], Get -> public_key(vapid)
         ["api", "push", "subscription"], Get -> lookup(req, db)

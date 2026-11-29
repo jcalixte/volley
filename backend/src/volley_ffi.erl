@@ -1,6 +1,6 @@
 -module(volley_ffi).
 -export([pdf_text/1, ecdh/2, generate_p256/0, aes128gcm/3, hmac_sha256/2,
-         es256_sign/2, es256_verify/3, getenv/1]).
+         es256_sign/2, es256_verify/3, getenv/1, rescue/1]).
 
 %% Inflates every Flate stream of a PDF and joins the ones that decode. Images
 %% and fonts fail to inflate or hold no text operators, so they cost nothing.
@@ -53,3 +53,11 @@ getenv(Name) ->
 
 left_pad(Bin, Size) when byte_size(Bin) >= Size -> Bin;
 left_pad(Bin, Size) -> <<0:((Size - byte_size(Bin)) * 8), Bin/binary>>.
+
+%% Runs a reminder tick; a crash comes back as text instead of killing the loop.
+rescue(Run) ->
+    try {ok, Run()}
+    catch Class:Reason:Stack ->
+        {error, unicode:characters_to_binary(
+                  io_lib:format("~p:~p ~p", [Class, Reason, Stack]))}
+    end.

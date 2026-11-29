@@ -47,7 +47,7 @@ type Stores {
     matches: Cache(List(Match)),
     standings: Cache(List(Table)),
     addresses: Cache(String),
-    db: sqlight.Connection,
+    db: Option(sqlight.Connection),
     vapid: Option(webpush.Vapid),
   )
 }
@@ -63,24 +63,37 @@ pub fn main() {
   let assert Ok(matches) = cache.start(clubs_kept)
   let assert Ok(tables) = cache.start(clubs_kept)
   let assert Ok(addresses) = cache.start(addresses_kept)
-  let assert Ok(db) = store.open(database_path())
+  let path = database_path()
+  let db = case store.open(path) {
+    Ok(db) -> Some(db)
+    Error(reason) -> {
+      let reason = case reason {
+        "" -> ""
+        _ -> ": " <> reason
+      }
+      wisp.log_error(
+        "cannot open " <> path <> reason <> "; match reminders are off",
+      )
+      None
+    }
+  }
   let vapid = case webpush.vapid_from_env() {
     Ok(vapid) -> Some(vapid)
     Error(_) -> {
       wisp.log_warning(
-        "VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY is missing: match reminders are off",
+        "VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY is missing or invalid: match reminders are off",
       )
       None
     }
   }
   let stores = Stores(matches:, standings: tables, addresses:, db:, vapid:)
   process.spawn_unlinked(fn() { warm_addresses(stores) })
-  case vapid {
-    Some(vapid) -> {
-      process.spawn_unlinked(fn() { remind(stores, vapid) })
+  case db, vapid {
+    Some(db), Some(vapid) -> {
+      process.spawn_unlinked(fn() { remind(stores, db, vapid) })
       Nil
     }
-    None -> Nil
+    _, _ -> Nil
   }
 
   let assert Ok(_) =
@@ -160,21 +173,45 @@ fn home_matches(stores: Stores, force: Bool) -> List(Match) {
 
 const remind_every_ms = 300_000
 
-fn remind(stores: Stores, vapid: webpush.Vapid) -> Nil {
+fn remind(stores: Stores, db: sqlight.Connection, vapid: webpush.Vapid) -> Nil {
+  wisp.log_info("match reminders on, checking every 5 minutes")
   let deps =
     reminder_job.Deps(
-      db: stores.db,
+      db:,
       matches: home_matches(stores, _),
       address: known_address(stores.addresses, _),
       send: fn(target, payload) { webpush.send(target, payload, vapid) },
     )
-  reminder_job.roll_season(deps, ffvb.season)
-  remind_loop(deps)
+  case rescue(fn() { reminder_job.roll_season(deps, ffvb.season) }) {
+    Ok(Nil) -> Nil
+    Error(crash) -> wisp.log_error("season roll crashed: " <> crash)
+  }
+  remind_loop(deps, None)
 }
 
-fn remind_loop(deps: reminder_job.Deps) -> Nil {
+/// A crash in one tick is logged and the next tick runs as usual.
+fn remind_loop(deps: reminder_job.Deps, refreshed_on: Option(String)) -> Nil {
   let now = timestamp.system_time()
-  let summary = reminder_job.tick(deps, now)
+  let refreshed_on = case
+    rescue(fn() { reminder_job.tick(deps, now, refreshed_on) })
+  {
+    Ok(#(summary, refreshed_on)) -> {
+      log_summary(summary, now)
+      refreshed_on
+    }
+    Error(crash) -> {
+      wisp.log_error("reminder tick crashed: " <> crash)
+      refreshed_on
+    }
+  }
+  process.sleep(remind_every_ms)
+  remind_loop(deps, refreshed_on)
+}
+
+@external(erlang, "volley_ffi", "rescue")
+fn rescue(run: fn() -> a) -> Result(a, String)
+
+fn log_summary(summary: reminder_job.Summary, now: timestamp.Timestamp) -> Nil {
   case summary.due > 0 {
     True -> {
       let #(today, _) = paris.local(now)
@@ -194,8 +231,6 @@ fn remind_loop(deps: reminder_job.Deps) -> Nil {
     }
     False -> Nil
   }
-  process.sleep(remind_every_ms)
-  remind_loop(deps)
 }
 
 /// `?club=<FFVB code>` picks another club; without it, ours.
