@@ -12,6 +12,10 @@ services:
     build: ./backend
     expose:
       - "8000"
+    # Coolify only injects the variables its UI sets when the compose file names them.
+    environment:
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY}
     # Failed-refresh log and volley.sqlite; must outlive the container across deploys.
     volumes:
       - incidents:/data

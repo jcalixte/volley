@@ -179,9 +179,10 @@ them one by one; removing the last one unsubscribes it.
 The backend checks every 5 minutes for matches due tomorrow and sends each reminder once
 per device, retrying missed sends until 20:00. Subscriptions and sent reminders live in a
 SQLite file at `VOLLEY_DB`, `/data/volley.sqlite` by default, on the same volume as the
-incident log. For local development, point it somewhere writable:
+incident log. For local development, point it somewhere writable, from `backend/`:
 
 ```bash
+cd backend
 VOLLEY_DB=/tmp/volley.sqlite gleam run
 ```
 
@@ -221,6 +222,9 @@ Coolify at https://platform.apoena.dev, which builds from `docker-compose.yml`: 
 serves the built SPA and proxies `/api` to the Gleam container over the compose network,
 so the API is never exposed directly. Neither container publishes a host port — Coolify's
 proxy owns `:80` and routes to `web`.
+
+`VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` are set on the Coolify app; `docker-compose.yml`
+passes them to the `api` container.
 
 <!-- docs:start -->
 
