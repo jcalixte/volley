@@ -41,7 +41,19 @@ pub type Outcome {
 fn ecdh(peer_public: BitArray, own_private: BitArray) -> Result(BitArray, Nil)
 
 @external(erlang, "volley_ffi", "generate_p256")
-fn generate_p256() -> #(BitArray, BitArray)
+pub fn generate_p256() -> #(BitArray, BitArray)
+
+/// An uncompressed P-256 point on the curve: what a push subscription must
+/// carry, or every send to it fails in the key agreement.
+pub fn valid_public_key(key: BitArray) -> Bool {
+  case key {
+    <<4, _:bytes-size(64)>> -> {
+      let #(_, private) = generate_p256()
+      result.is_ok(ecdh(key, private))
+    }
+    _ -> False
+  }
+}
 
 @external(erlang, "volley_ffi", "aes128gcm")
 fn aes128gcm(key: BitArray, nonce: BitArray, plain: BitArray) -> BitArray

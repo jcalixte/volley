@@ -13,9 +13,27 @@ fn b64(bytes: Int) -> String {
   bit_array.base64_url_encode(<<0:size({ bytes * 8 })>>, False)
 }
 
+fn point() -> String {
+  let #(public, _) = webpush.generate_p256()
+  bit_array.base64_url_encode(public, False)
+}
+
 fn body(
   endpoint: String,
   p256dh: Int,
+  auth: Int,
+  keys: List(String),
+) -> String {
+  let key = case p256dh {
+    65 -> point()
+    n -> b64(n)
+  }
+  body_with(endpoint, key, auth, keys)
+}
+
+fn body_with(
+  endpoint: String,
+  p256dh: String,
   auth: Int,
   keys: List(String),
 ) -> String {
@@ -24,7 +42,7 @@ fn body(
     #(
       "keys",
       json.object([
-        #("p256dh", json.string(b64(p256dh))),
+        #("p256dh", json.string(p256dh)),
         #("auth", json.string(b64(auth))),
       ]),
     ),
@@ -79,6 +97,10 @@ pub fn decode_request_test() {
   rejected(body(endpoint, 65, 15, ["2MB"]))
   rejected(body(endpoint, 65, 16, ["ZZZ"]))
   rejected(body(endpoint, 65, 16, [""]))
+  rejected(body_with(endpoint, b64(65), 16, ["2MB"]))
+  let off_curve = bit_array.base64_url_encode(<<4, 1:size(512)>>, False)
+  rejected(body_with(endpoint, off_curve, 16, ["2MB"]))
+  rejected(body(endpoint <> string.repeat("a", 1100), 65, 16, ["2MB"]))
   rejected(body("https://example.com/x", 65, 16, ["2MB"]))
   rejected("not json")
 }

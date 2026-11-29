@@ -36,6 +36,10 @@ fn allowed_host(host: String) -> Bool {
   || string.ends_with(host, ".notify.windows.com")
 }
 
+const max_endpoint_bytes = 1024
+
+const max_body_bytes = 4096
+
 pub fn decode_request(
   body: String,
   known: List(String),
@@ -55,7 +59,12 @@ pub fn decode_request(
     json.parse(body, decoder) |> result.replace_error("invalid body"),
   )
   use <- guard(allowed_endpoint(endpoint), "endpoint not allowed")
+  use <- guard(
+    string.byte_size(endpoint) <= max_endpoint_bytes,
+    "endpoint too long",
+  )
   use p256dh <- result.try(key(p256dh, 65))
+  use <- guard(webpush.valid_public_key(p256dh), "p256dh is not a P-256 point")
   use auth <- result.try(key(auth, 16))
   let keys = list.unique(championships)
   use <- guard(
@@ -158,7 +167,10 @@ fn subscribe(
   matches: fn() -> List(Match),
   send: fn(Target, String) -> Outcome,
 ) -> wisp.Response {
-  use body <- wisp.require_string_body(req)
+  use body <- wisp.require_string_body(wisp.set_max_body_size(
+    req,
+    max_body_bytes,
+  ))
   let calendar = matches()
   let known = list.map(calendar, ffvb.competition_key) |> list.unique
   case decode_request(body, known, ffvb.season) {
