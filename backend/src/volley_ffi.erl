@@ -14,8 +14,11 @@ pdf_text(Pdf) ->
 inflate(Stream) ->
     try zlib:uncompress(Stream) catch _:_ -> <<>> end.
 
+%% A stored subscriber key may be malformed or off the curve.
 ecdh(PeerPublic, OwnPrivate) ->
-    crypto:compute_key(ecdh, PeerPublic, OwnPrivate, prime256v1).
+    try {ok, crypto:compute_key(ecdh, PeerPublic, OwnPrivate, prime256v1)}
+    catch _:_ -> {error, nil}
+    end.
 
 %% Public is the 65-byte uncompressed point, Private the 32-byte scalar.
 generate_p256() ->

@@ -38,7 +38,7 @@ pub type Outcome {
 }
 
 @external(erlang, "volley_ffi", "ecdh")
-fn ecdh(peer_public: BitArray, own_private: BitArray) -> BitArray
+fn ecdh(peer_public: BitArray, own_private: BitArray) -> Result(BitArray, Nil)
 
 @external(erlang, "volley_ffi", "generate_p256")
 fn generate_p256() -> #(BitArray, BitArray)
@@ -73,15 +73,16 @@ fn env_key(name: String, size: Int) -> Result(BitArray, Nil) {
 
 /// The full aes128gcm body (RFC 8188 header + one record) for `plaintext`.
 /// Deterministic: the caller supplies the salt and the server key pair.
+/// Fails when the subscriber's `p256dh` is not a valid P-256 point.
 pub fn encrypt(
   plaintext: BitArray,
   target: Target,
   salt: BitArray,
   server_private: BitArray,
   server_public: BitArray,
-) -> BitArray {
+) -> Result(BitArray, Nil) {
   // RFC 8291 §3.3-3.4
-  let ecdh_secret = ecdh(target.p256dh, server_private)
+  use ecdh_secret <- result.map(ecdh(target.p256dh, server_private))
   let key_info = <<
     "WebPush: info":utf8,
     0,
@@ -157,7 +158,7 @@ pub fn audience(endpoint: String) -> String {
 
 pub fn send(target: Target, payload: String, vapid: Vapid) -> Outcome {
   let #(server_public, server_private) = generate_p256()
-  let body =
+  case
     encrypt(
       bit_array.from_string(payload),
       target,
@@ -165,6 +166,13 @@ pub fn send(target: Target, payload: String, vapid: Vapid) -> Outcome {
       server_private,
       server_public,
     )
+  {
+    Error(Nil) -> Failed("invalid subscriber key")
+    Ok(body) -> post(target, body, vapid)
+  }
+}
+
+fn post(target: Target, body: BitArray, vapid: Vapid) -> Outcome {
   let #(now, _) =
     timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
   let token =

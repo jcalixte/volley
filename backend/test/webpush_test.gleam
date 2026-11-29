@@ -30,7 +30,7 @@ pub fn encrypt_matches_rfc8291_example_test() {
       <> "pK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN",
     )
 
-  let body =
+  let assert Ok(body) =
     webpush.encrypt(
       <<"When I grow up, I want to be a watermelon":utf8>>,
       target,
@@ -78,4 +78,19 @@ pub fn audience_test() {
 
 pub fn vapid_from_env_without_keys_test() {
   let assert Error(Nil) = webpush.vapid_from_env()
+}
+
+pub fn send_with_invalid_subscriber_key_fails_test() {
+  let #(public, private) = generate_p256()
+  // 65 bytes in uncompressed form, but (1, 1) is not on P-256.
+  let not_on_curve = <<4, 1:size(256), 1:size(256)>>
+  let target =
+    webpush.Target(
+      endpoint: "https://127.0.0.1:1/never-reached",
+      p256dh: not_on_curve,
+      auth: <<0:size(128)>>,
+    )
+
+  let assert webpush.Failed("invalid subscriber key") =
+    webpush.send(target, "{}", webpush.Vapid(public, private))
 }
