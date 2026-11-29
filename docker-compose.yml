@@ -12,7 +12,7 @@ services:
     build: ./backend
     expose:
       - "8000"
-    # Failed-refresh log; must outlive the container across deploys.
+    # Failed-refresh log and volley.sqlite; must outlive the container across deploys.
     volumes:
       - incidents:/data
 
