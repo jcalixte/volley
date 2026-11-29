@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { base64UrlToBytes, follow, followed, pushSupport, unfollow } from "./push"
+import { READY_TIMEOUT_MS, base64UrlToBytes, follow, followed, pushSupport, unfollow } from "./push"
 
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
@@ -49,6 +49,7 @@ function stubFetch(answer: (url: string, init?: RequestInit) => Response) {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   Reflect.deleteProperty(navigator, "serviceWorker")
 })
@@ -155,6 +156,23 @@ describe("followed", () => {
 
     stubFetch(() => Response.json({ championships: [] }))
     expect(await followed()).toBe("club")
+  })
+})
+
+describe("a service worker that never gets ready", () => {
+  it("fails instead of hanging", async () => {
+    vi.useFakeTimers()
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: { ready: new Promise(() => {}) },
+    })
+    const fetch = stubFetch(() => new Response(null, { status: 204 }))
+
+    const reading = followed()
+    const assertion = expect(reading).rejects.toThrow("service worker not ready")
+    await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS)
+    await assertion
+    expect(fetch).not.toHaveBeenCalled()
   })
 })
 
