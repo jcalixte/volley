@@ -179,7 +179,8 @@ them one by one; removing the last one unsubscribes it.
 The backend checks every 5 minutes for matches due tomorrow and sends each reminder once
 per device, retrying missed sends until 20:00. Subscriptions and sent reminders live in a
 SQLite file at `VOLLEY_DB`, `/data/volley.sqlite` by default, on the same volume as the
-incident log. For local development, point it somewhere writable, from `backend/`:
+incident log. When that file cannot be opened, the API logs why and runs with reminders
+off. For local development, point it somewhere writable, from `backend/`:
 
 ```bash
 cd backend
@@ -191,11 +192,12 @@ Pushes are signed with a VAPID key pair from `VAPID_PUBLIC_KEY` and `VAPID_PRIVA
 stays hidden and the calendar works as before. Generate a pair with:
 
 ```bash
-erl -noshell -eval '{Pub, Priv} = crypto:generate_key(ecdh, prime256v1), io:format("VAPID_PUBLIC_KEY=~s~nVAPID_PRIVATE_KEY=~s~n", [base64:encode(Pub, #{mode => urlsafe, padding => false}), base64:encode(Priv, #{mode => urlsafe, padding => false})]), halt().'
+erl -noshell -eval '{Pub, Priv} = crypto:generate_key(ecdh, prime256v1), Key = <<0:((32 - byte_size(Priv)) * 8), Priv/binary>>, io:format("VAPID_PUBLIC_KEY=~s~nVAPID_PRIVATE_KEY=~s~n", [base64:encode(Pub, #{mode => urlsafe, padding => false}), base64:encode(Key, #{mode => urlsafe, padding => false})]), halt().'
 ```
 
-Keep the pair stable: push services refuse reminders to devices that subscribed under
-another key.
+The private key is the 32-byte scalar, left-padded with zeros when Erlang returns a
+shorter one. Keep the pair stable: push services refuse reminders to devices that
+subscribed under another key.
 
 ## Develop
 
@@ -209,8 +211,12 @@ pnpm build      # vue-tsc + vite build
 
 cd backend
 gleam test
-gleam run       # api on :8000
+gleam run       # api on :8000, match reminders off
+VOLLEY_DB=/tmp/volley.sqlite gleam run   # reminders on too, with the VAPID keys set
 ```
+
+Without a writable `VOLLEY_DB` (the default `/data` rarely exists on a dev machine) or
+without the VAPID keys, the API logs why and serves the calendar with reminders off.
 
 Requires Erlang/OTP 27 or newer (`gleam_json` uses the OTP `json` module).
 
