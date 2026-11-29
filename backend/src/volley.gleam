@@ -17,7 +17,9 @@ import volley/cache.{type Cache}
 import volley/ffvb.{type Match}
 import volley/ics
 import volley/incidents
+import volley/paris
 import volley/push_api
+import volley/reminder_job
 import volley/salle
 import volley/standings.{type Table}
 import volley/store
@@ -73,6 +75,13 @@ pub fn main() {
   }
   let stores = Stores(matches:, standings: tables, addresses:, db:, vapid:)
   process.spawn_unlinked(fn() { warm_addresses(stores) })
+  case vapid {
+    Some(vapid) -> {
+      process.spawn_unlinked(fn() { remind(stores, vapid) })
+      Nil
+    }
+    None -> Nil
+  }
 
   let assert Ok(_) =
     handle_request(stores, _)
@@ -116,20 +125,7 @@ fn handle_request(stores: Stores, req: wisp.Request) -> wisp.Response {
 
 /// Reminders cover the home club only, whatever `?club=` says.
 fn push(stores: Stores, req: wisp.Request) -> wisp.Response {
-  let calendar = fn() {
-    let fetch = fn() { ffvb.fetch(ffvb.club_code) }
-    case
-      current(
-        "calendar " <> ffvb.club_code,
-        stores.matches,
-        ffvb.club_code,
-        fetch,
-      )
-    {
-      Ok(#(fetched, _, _)) -> fetched
-      Error(_) -> []
-    }
-  }
+  let calendar = fn() { home_matches(stores, False) }
   let send = fn(target, payload) {
     case stores.vapid {
       Some(vapid) -> webpush.send(target, payload, vapid)
@@ -137,6 +133,69 @@ fn push(stores: Stores, req: wisp.Request) -> wisp.Response {
     }
   }
   push_api.handle(req, stores.db, stores.vapid, calendar, send)
+}
+
+/// Our club's matches, `[]` when FFVB never answered. `force` refreshes
+/// whatever the cache's age, still falling back to the last good copy.
+fn home_matches(stores: Stores, force: Bool) -> List(Match) {
+  let document = "calendar " <> ffvb.club_code
+  let fetch = fn() { ffvb.fetch(ffvb.club_code) }
+  let fetched = case force {
+    True ->
+      refresh(
+        document,
+        stores.matches,
+        ffvb.club_code,
+        fetch,
+        cache.read(stores.matches, ffvb.club_code),
+        now_seconds(),
+      )
+    False -> current(document, stores.matches, ffvb.club_code, fetch)
+  }
+  case fetched {
+    Ok(#(matches, _, _)) -> matches
+    Error(_) -> []
+  }
+}
+
+const remind_every_ms = 300_000
+
+fn remind(stores: Stores, vapid: webpush.Vapid) -> Nil {
+  let deps =
+    reminder_job.Deps(
+      db: stores.db,
+      matches: home_matches(stores, _),
+      address: known_address(stores.addresses, _),
+      send: fn(target, payload) { webpush.send(target, payload, vapid) },
+    )
+  reminder_job.roll_season(deps, ffvb.season)
+  remind_loop(deps)
+}
+
+fn remind_loop(deps: reminder_job.Deps) -> Nil {
+  let now = timestamp.system_time()
+  let summary = reminder_job.tick(deps, now)
+  case summary.due > 0 {
+    True -> {
+      let #(today, _) = paris.local(now)
+      wisp.log_info(
+        "reminders "
+        <> paris.add_days(today, 1)
+        <> ": "
+        <> int.to_string(summary.due)
+        <> " due, "
+        <> int.to_string(summary.sent)
+        <> " sent, "
+        <> int.to_string(summary.gone)
+        <> " expired, "
+        <> int.to_string(summary.failed)
+        <> " failed",
+      )
+    }
+    False -> Nil
+  }
+  process.sleep(remind_every_ms)
+  remind_loop(deps)
 }
 
 /// `?club=<FFVB code>` picks another club; without it, ours.
