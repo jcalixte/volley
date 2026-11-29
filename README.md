@@ -194,9 +194,11 @@ so the API is never exposed directly. Neither container publishes a host port �
 proxy owns `:80` and routes to `web`.
 
 <!-- docs:start -->
+
 ## Documentation
 
 - [CONTEXT.md](CONTEXT.md) — the project's vocabulary: club, championship, match, match reminder
 - [Match reminders — design](docs/superpowers/specs/2026-11-29-match-reminders-design.md) — the decisions behind the 11:00 push reminders
 - [Match reminders — plan](docs/superpowers/plans/2026-11-29-match-reminders.md) — task-by-task implementation plan
+
 <!-- docs:end -->

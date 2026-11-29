@@ -36,10 +36,12 @@
 ### Task 1: Paris local time
 
 **Files:**
+
 - Create: `backend/src/volley/paris.gleam`
 - Test: `backend/test/paris_test.gleam`
 
 **Interfaces:**
+
 - Produces:
   - `pub fn offset_seconds(at: Timestamp) -> Int` (3600 or 7200)
   - `pub fn local(at: Timestamp) -> #(String, Int)`: Paris date `YYYY-MM-DD` and minutes since local midnight
@@ -95,12 +97,14 @@ pub fn weekday_test() {
 ### Task 2: Web push crypto and sender
 
 **Files:**
+
 - Modify: `backend/src/volley_ffi.erl` (add exports)
 - Create: `backend/src/volley/webpush.gleam`
 - Test: `backend/test/webpush_test.gleam`
 - Modify: `README.md` (VAPID keygen one-liner, in Task 9)
 
 **Interfaces:**
+
 - Produces:
   - `pub type Vapid { Vapid(public_key: BitArray, private_key: BitArray) }` (65-byte point, 32-byte scalar)
   - `pub type Target { Target(endpoint: String, p256dh: BitArray, auth: BitArray) }`
@@ -130,6 +134,7 @@ pub fn weekday_test() {
 ### Task 3: SQLite store
 
 **Files:**
+
 - Modify: `backend/gleam.toml` (`sqlight = ">= 1.2.0 and < 2.0.0"`), `backend/manifest.toml` (via `gleam add sqlight`)
 - Modify: `backend/Dockerfile`: `RUN apk add --no-cache build-base` in the build stage, before `gleam export`
 - Modify: `docker-compose.yml`: the volume comment now says it holds the failure log and `volley.sqlite`
@@ -137,6 +142,7 @@ pub fn weekday_test() {
 - Test: `backend/test/store_test.gleam`
 
 **Interfaces:**
+
 - Consumes: `webpush.Target`
 - Produces:
   - `pub type Scope { WholeClub  Championships(keys: List(String)) }`
@@ -175,10 +181,12 @@ Schema: `subscriptions(endpoint TEXT PRIMARY KEY, p256dh BLOB NOT NULL, auth BLO
 ### Task 4: Reminder content
 
 **Files:**
+
 - Create: `backend/src/volley/reminder.gleam`
 - Test: `backend/test/reminder_test.gleam`
 
 **Interfaces:**
+
 - Consumes: `ffvb.Match`, `ffvb.competition_key`, `ffvb.competition_label`, `store.Scope`, `paris.add_days`, `paris.weekday`
 - Produces:
   - `pub type Notification { Notification(title: String, body: String, url: String) }`
@@ -189,6 +197,7 @@ Schema: `subscriptions(endpoint TEXT PRIMARY KEY, p256dh BLOB NOT NULL, auth BLO
   - `pub fn to_json(notification: Notification) -> String`: `{"title":…,"body":…,"url":…}`
 
 Exact copy:
+
 - `for_match` title: `"Demain " <> time <> " · " <> label`, or `"Demain · " <> label` when `time == ""`. Body: `"🏠 contre "` or `"🚆 chez "` + opponent, then `" · " <> venue` if non-empty, then `", " <> address` if `Some`. URL `"/?equipe=" <> key`.
 - `confirmation` title `"Rappels activés"`. Body: scope label (`"Toutes les équipes"` for `WholeClub`, otherwise labels joined by `" + "`) then `" · Prochain rappel : " <> weekday(add_days(next.date, -1)) <> " 11:00 pour " <> next.opponent`, or `" · Aucun match à venir pour l'instant."` when `next` is `None`. URL `"/"`.
 - `season_over` title `"Nouvelle saison " <> season`, body `"Réactivez vos rappels sur volley.apoena.dev."`, URL `"/"`.
@@ -210,11 +219,13 @@ Exact copy:
 ### Task 5: Push API routes
 
 **Files:**
+
 - Create: `backend/src/volley/push_api.gleam`
 - Modify: `backend/src/volley.gleam`: open the store from `VOLLEY_DB` (`/data/volley.sqlite` default) and `vapid_from_env()` in `main`, add both to a context passed to `handle_request`, route `["api", "push", ..]`
 - Test: `backend/test/push_api_test.gleam`
 
 **Interfaces:**
+
 - Consumes: `store.*`, `webpush.Vapid`, `webpush.send`, `reminder.confirmation`, `reminder.to_json`
 - Produces:
   - `pub fn allowed_endpoint(endpoint: String) -> Bool`
@@ -222,6 +233,7 @@ Exact copy:
   - `pub fn handle(req: wisp.Request, db: sqlight.Connection, vapid: Option(Vapid), matches: fn() -> List(Match)) -> wisp.Response`
 
 Routes (all `503` when `vapid` is `None`):
+
 - `GET /api/push/key` → `200 {"key": "<VAPID public key b64url>"}`
 - `GET /api/push/subscription?endpoint=<url>` → `200 {"championships": [...]}` (`[]` for whole club) or `404`
 - `POST /api/push/subscription` → `400` invalid, `503` on `Full` (plus `incidents.record(document: "push subscription", served: "refused", reason: "capacity reached")`), else `204` and spawn an unlinked process sending the confirmation (next due match for that scope, from today on)
@@ -242,11 +254,13 @@ Routes (all `503` when `vapid` is `None`):
 ### Task 6: Reminder job
 
 **Files:**
+
 - Create: `backend/src/volley/reminder_job.gleam`
 - Modify: `backend/src/volley.gleam`: spawn the job loop in `main`
 - Test: `backend/test/reminder_job_test.gleam`
 
 **Interfaces:**
+
 - Consumes: `paris.local`, `paris.add_days`, `reminder.*`, `store.*`, `webpush.Outcome`
 - Produces:
   - `pub fn in_window(minutes: Int) -> Bool` (660 ≤ m < 1200)
@@ -277,6 +291,7 @@ Routes (all `503` when `vapid` is `None`):
 ### Task 7: nginx rate limiting
 
 **Files:**
+
 - Modify: `nginx.conf`
 
 - [ ] **Step 1: Edit `nginx.conf`.** Add `limit_req_zone $binary_remote_addr zone=push:1m rate=10r/m;` above the `server` block (conf.d files are included in the `http` context). Inside `server`, add `set_real_ip_from` for `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`, plus `real_ip_header X-Forwarded-For;` and `real_ip_recursive on;`. Add `location /api/push/` with `limit_req zone=push burst=5 nodelay; limit_req_status 429;` and the same `proxy_pass` and headers as `/api/`. Add a comment explaining why the real-IP lines exist (Traefik sits in front of nginx).
@@ -288,6 +303,7 @@ Routes (all `503` when `vapid` is `None`):
 ### Task 8: Installable app and service worker
 
 **Files:**
+
 - Create: `public/manifest.webmanifest`, `public/sw.js`, `public/icon-192.png`, `public/icon-512.png`, `public/apple-touch-icon.png`
 - Modify: `index.html` (`<link rel="manifest">`, `<link rel="apple-touch-icon">`, `<meta name="theme-color">`)
 - Modify: `src/main.ts` (register `/sw.js` when `"serviceWorker" in navigator`)
@@ -299,7 +315,9 @@ Routes (all `503` when `vapid` is `None`):
 ```js
 self.addEventListener("push", (event) => {
   const { title, body, url } = event.data.json()
-  event.waitUntil(self.registration.showNotification(title, { body, icon: "/icon-192.png", data: { url } }))
+  event.waitUntil(
+    self.registration.showNotification(title, { body, icon: "/icon-192.png", data: { url } }),
+  )
 })
 
 self.addEventListener("notificationclick", (event) => {
@@ -324,6 +342,7 @@ No `fetch` handler, no caching.
 ### Task 9: Bell menu
 
 **Files:**
+
 - Create: `src/lib/push.ts`, `src/lib/push.test.ts`
 - Create: `src/components/ReminderMenu.vue`, `src/components/ReminderMenu.test.ts`
 - Modify: `src/App.vue`: render `<ReminderMenu v-if="homeClub" :competitions="activeCompetitions" :labels="…key→label map…" />` next to `AgendaMenu`
@@ -333,6 +352,7 @@ Keygen one-liner for the README:
 `erl -noshell -eval '{Pub, Priv} = crypto:generate_key(ecdh, prime256v1), io:format("VAPID_PUBLIC_KEY=~s~nVAPID_PRIVATE_KEY=~s~n", [base64:encode(Pub, #{mode => urlsafe, padding => false}), base64:encode(Priv, #{mode => urlsafe, padding => false})]), halt().'`
 
 **Interfaces:**
+
 - Produces (`src/lib/push.ts`):
   - `type PushSupport = "supported" | "ios-install" | "unsupported"`
   - `function pushSupport(nav = navigator, win = window): PushSupport`: `"ios-install"` when the user agent is iOS, `PushManager` is missing and the page is not `display-mode: standalone`
@@ -342,6 +362,7 @@ Keygen one-liner for the README:
   - `function base64UrlToBytes(value: string): Uint8Array`
 
 Menu states and copy:
+
 - Not followed: button `🔔 Rappels de match`. The menu says "La veille de chaque match à 11:00." with action `Activer pour <agendaLabel>`.
 - Followed: button `🔔 Rappels activés` (filled bell icon). The menu lists each followed championship label, or "Toutes les équipes", with a remove button each; it adds `Ajouter les championnats affichés` when `activeCompetitions` differs from the followed set (sends the union; with whole club nothing is added). Removing the last one calls `unfollow`.
 - `ios-install`: menu text "Sur iPhone, ajoutez d'abord le site à l'écran d'accueil (Partager → Sur l'écran d'accueil)."
