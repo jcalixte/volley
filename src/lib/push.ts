@@ -34,7 +34,6 @@ export async function pushKey(): Promise<string | null> {
   return key
 }
 
-/** How long to wait for the service worker before giving up. */
 export const READY_TIMEOUT_MS = 10_000
 
 // `ready` never settles when registration failed, as in Firefox private windows.

@@ -39,10 +39,8 @@ export interface Match extends RawMatch {
   won: boolean | null
 }
 
-// FFVB's CSV names the hall but not its address. The backend reads it from
-// FFVB's match sheet for the coming fortnight; further out there is no link.
-// Linking straight to Google Maps matters: going through a redirect of ours
-// leaves an orphan tab behind on Android once the Maps app takes over.
+// Links straight to Google Maps: a redirect of ours leaves an orphan tab
+// behind on Android once the Maps app takes over.
 export function mapsUrl(address: string): string {
   return `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: address })}`
 }

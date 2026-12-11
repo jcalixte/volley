@@ -1,6 +1,5 @@
 import { isHomeClub } from "@/lib/club"
 
-// Our own players' absences, so other clubs' pages show none.
 // `from`/`to` are `YYYY-MM-DD` strings, compared lexicographically so no
 // timezone is involved.
 export interface Absence {

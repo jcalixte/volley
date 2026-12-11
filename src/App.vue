@@ -41,7 +41,6 @@ const now = ref(Date.now())
 const standings = ref<Standings | null>(null)
 const standingsError = ref<string | null>(null)
 
-// No pick at all means every team.
 function rememberedCompetitions(): string[] {
   const fromLink = new URLSearchParams(location.search).get(FILTER_PARAM)
   const stored = fromLink ?? (homeClub ? localStorage.getItem(FILTER_PARAM) : null) ?? ""
