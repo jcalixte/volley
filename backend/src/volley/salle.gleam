@@ -17,8 +17,6 @@ const host = "www.ffvbbeach.org"
 
 const sheet_path = "/ffvbapp/adressier/fiche_match_ffvb.php"
 
-/// Matches still to play between two ISO dates, inclusive, at a named hall:
-/// the ones whose address is worth looking up ahead of a click.
 pub fn due(matches: List(Match), from: String, until: String) -> List(Match) {
   list.filter(matches, fn(match) {
     match.sets == ""

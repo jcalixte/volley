@@ -41,7 +41,6 @@ pub fn ttl_seconds(now: Int) -> Int {
   }
 }
 
-/// Matches and standings are kept per club code; addresses per match sheet.
 type Stores {
   Stores(
     matches: Cache(List(Match)),
@@ -52,7 +51,6 @@ type Stores {
   )
 }
 
-/// Our own club plus the opponents people click through to.
 const clubs_kept = 100
 
 const addresses_kept = 1000
@@ -136,7 +134,6 @@ fn handle_request(stores: Stores, req: wisp.Request) -> wisp.Response {
   }
 }
 
-/// Reminders cover the home club only, whatever `?club=` says.
 fn push(stores: Stores, req: wisp.Request) -> wisp.Response {
   let calendar = fn() { home_matches(stores, False) }
   let send = fn(target, payload) {
@@ -148,8 +145,6 @@ fn push(stores: Stores, req: wisp.Request) -> wisp.Response {
   push_api.handle(req, stores.db, stores.vapid, calendar, send)
 }
 
-/// Our club's matches, `[]` when FFVB never answered. `force` refreshes
-/// whatever the cache's age, still falling back to the last good copy.
 fn home_matches(stores: Stores, force: Bool) -> List(Match) {
   let document = "calendar " <> ffvb.club_code
   let fetch = fn() { ffvb.fetch(ffvb.club_code) }
@@ -189,7 +184,6 @@ fn remind(stores: Stores, db: sqlight.Connection, vapid: webpush.Vapid) -> Nil {
   remind_loop(deps, None)
 }
 
-/// A crash in one tick is logged and the next tick runs as usual.
 fn remind_loop(deps: reminder_job.Deps, refreshed_on: Option(String)) -> Nil {
   let now = timestamp.system_time()
   let refreshed_on = case
@@ -233,7 +227,6 @@ fn log_summary(summary: reminder_job.Summary, now: timestamp.Timestamp) -> Nil {
   }
 }
 
-/// `?club=<FFVB code>` picks another club; without it, ours.
 fn club(req: wisp.Request, next: fn(String) -> wisp.Response) -> wisp.Response {
   case wisp.get_query(req) |> list.key_find("club") {
     Error(_) -> next(ffvb.club_code)
@@ -340,9 +333,9 @@ fn hall_address(
   }
 }
 
-/// Played matches need no directions, so only fixtures get their address.
 fn known_address(store: Cache(String), match: Match) -> Option(String) {
-  use <- bool.guard(match.sets != "" || match.venue == "", None)
+  let played = match.sets != ""
+  use <- bool.guard(played || match.venue == "", None)
   cache.read(store, match.entity <> "/" <> match.code)
   |> option.map(fn(entry) { entry.value })
 }
@@ -351,11 +344,9 @@ const warm_every_ms = 3_600_000
 
 const warm_days_ahead = 14
 
-/// Looks up the hall address of our matches in the coming two weeks, so the
-/// page links straight to Google Maps. A link through our redirect route
-/// leaves an orphan "You are being redirected" tab once Android hands the
-/// Maps URL to the Maps app. A crash in one pass is logged and the next pass
-/// runs as usual.
+/// Addresses are fetched ahead so the page links straight to Google Maps: a
+/// link through our redirect route leaves an orphan "You are being
+/// redirected" tab once Android hands the Maps URL to the Maps app.
 fn warm_addresses(stores: Stores) -> Nil {
   case rescue(fn() { warm_once(stores) }) {
     Ok(Nil) -> Nil

@@ -72,7 +72,6 @@ fn database() -> sqlight.Connection {
   db
 }
 
-/// Records every send and every forced refresh, and answers `outcome`.
 fn deps(
   db: sqlight.Connection,
   sent: Subject(#(String, String)),
@@ -196,7 +195,6 @@ pub fn job_forces_refresh_once_a_day_while_failing_test() {
   assert drain(forced) == []
   assert refreshed_on == Some("2026-12-04")
 
-  // The next day, the subscriber is still unsent for a match on 2026-12-06.
   let next_day_deps =
     Deps(..deps, matches: fn(force) {
       case force {

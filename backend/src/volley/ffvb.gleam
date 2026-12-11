@@ -34,7 +34,7 @@ pub type Match {
     time: String,
     team: String,
     opponent: String,
-    /// FFVB's 7-digit club code; empty when the slot has no opponent (a bye).
+    /// Empty when the slot has no opponent (a bye).
     opponent_code: String,
     at_home: Bool,
     venue: String,
@@ -44,7 +44,6 @@ pub type Match {
   )
 }
 
-/// FFVB club codes are 7 digits, e.g. "0941410".
 pub fn is_club_code(text: String) -> Bool {
   string.length(text) == 7
   && list.all(string.to_graphemes(text), fn(char) {
@@ -208,7 +207,6 @@ pub fn club_label(club: String, matches: List(Match)) -> String {
   |> result.unwrap(club)
 }
 
-/// `address` is the hall's postal address, when it is already known.
 pub fn to_json(
   club: String,
   matches: List(Match),

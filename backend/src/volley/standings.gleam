@@ -28,7 +28,6 @@ pub type Row {
   Row(
     rank: Int,
     team: String,
-    /// The club code FFVB stamps on each line; empty if the line has none.
     club_code: String,
     /// Matched on that club code, not the team name: the departmental poule
     /// calls us "VGA ST MAUR 3".

@@ -54,7 +54,7 @@ getenv(Name) ->
 left_pad(Bin, Size) when byte_size(Bin) >= Size -> Bin;
 left_pad(Bin, Size) -> <<0:((Size - byte_size(Bin)) * 8), Bin/binary>>.
 
-%% Runs a reminder tick; a crash comes back as text instead of killing the loop.
+%% A crash comes back as text instead of killing the calling loop.
 rescue(Run) ->
     try {ok, Run()}
     catch Class:Reason:Stack ->

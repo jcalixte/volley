@@ -30,9 +30,8 @@ pub type Summary {
 
 const nothing = Summary(due: 0, sent: 0, gone: 0, failed: 0)
 
-/// 11:00 to 20:00, in minutes since Paris midnight.
 pub fn in_window(minutes: Int) -> Bool {
-  minutes >= 660 && minutes < 1200
+  minutes >= 11 * 60 && minutes < 20 * 60
 }
 
 /// `refreshed_on` is the Paris date of the last forced FFVB refresh, threaded

@@ -32,7 +32,6 @@ pub type Target {
 
 pub type Outcome {
   Delivered
-  /// The push service answered 404 or 410: the subscription is dead.
   Gone
   Failed(reason: String)
 }
@@ -67,7 +66,6 @@ fn es256_sign(data: BitArray, private: BitArray) -> BitArray
 @external(erlang, "volley_ffi", "getenv")
 fn getenv(name: String) -> Result(String, Nil)
 
-/// Reads `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (base64url, no padding).
 pub fn vapid_from_env() -> Result(Vapid, Nil) {
   use public <- result.try(env_key("VAPID_PUBLIC_KEY", 65))
   use private <- result.try(env_key("VAPID_PRIVATE_KEY", 32))
@@ -153,7 +151,6 @@ pub fn jwt(
   signing_input <> "." <> base64url(signature)
 }
 
-/// The origin of a push endpoint, used as the JWT `aud`.
 pub fn audience(endpoint: String) -> String {
   case uri.parse(endpoint) {
     Ok(uri.Uri(scheme: Some(scheme), host: Some(host), port: port, ..)) ->

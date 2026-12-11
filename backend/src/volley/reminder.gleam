@@ -10,7 +10,6 @@ pub type Notification {
   Notification(title: String, body: String, url: String)
 }
 
-/// Unplayed matches with an opponent on `date`.
 pub fn due(matches: List(Match), date: String) -> List(Match) {
   list.filter(matches, fn(match) {
     match.sets == "" && match.date == date && match.opponent != ""
