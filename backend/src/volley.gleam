@@ -354,8 +354,18 @@ const warm_days_ahead = 14
 /// Looks up the hall address of our matches in the coming two weeks, so the
 /// page links straight to Google Maps. A link through our redirect route
 /// leaves an orphan "You are being redirected" tab once Android hands the
-/// Maps URL to the Maps app.
+/// Maps URL to the Maps app. A crash in one pass is logged and the next pass
+/// runs as usual.
 fn warm_addresses(stores: Stores) -> Nil {
+  case rescue(fn() { warm_once(stores) }) {
+    Ok(Nil) -> Nil
+    Error(crash) -> wisp.log_error("address warming crashed: " <> crash)
+  }
+  process.sleep(warm_every_ms)
+  warm_addresses(stores)
+}
+
+fn warm_once(stores: Stores) -> Nil {
   let fetch = fn() { ffvb.fetch(ffvb.club_code) }
   case
     current(
@@ -375,8 +385,6 @@ fn warm_addresses(stores: Stores) -> Nil {
       })
     }
   }
-  process.sleep(warm_every_ms)
-  warm_addresses(stores)
 }
 
 fn iso_date(moment: timestamp.Timestamp) -> String {
