@@ -135,8 +135,8 @@ const activeCompetitions = computed(() =>
   competitions.value.filter((entry) => picked.value.includes(entry.key)).map((entry) => entry.key),
 )
 
-// iOS Safari keeps focus on a tapped checkbox when the next tap lands on
-// non-focusable content, so the focus-only DaisyUI dropdown never closes there.
+// Driven by state, not DaisyUI's :focus-within: iOS Safari keeps focus inside
+// the menu after an outside tap, and DaisyUI makes the open trigger untappable.
 const pickerRoot = ref<HTMLElement | null>(null)
 const pickerOpen = ref(false)
 
@@ -339,17 +339,19 @@ function rankingLabel(key: string, fallback: string): string {
           <div
             ref="pickerRoot"
             class="dropdown min-w-56 flex-1"
-            :class="{ 'dropdown-open': pickerOpen }"
+            :class="pickerOpen ? 'dropdown-open' : 'dropdown-close'"
             @keydown.escape="closePicker"
           >
             <div
               tabindex="0"
               role="button"
-              class="select h-11 w-full gap-2"
+              class="select pointer-events-auto! h-11 w-full gap-2"
               aria-label="Équipes"
               :aria-expanded="pickerOpen"
               data-testid="team-picker"
               @click="togglePicker"
+              @keydown.enter.prevent="togglePicker"
+              @keydown.space.prevent="togglePicker"
             >
               <TablerIcon class="size-5 shrink-0 text-base-content/70" :paths="USERS_ICON" />
               <span class="flex min-w-0 flex-1 items-center gap-1.5">
