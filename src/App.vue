@@ -103,8 +103,12 @@ onMounted(() => {
   load()
   if (view.value === "standings" || view.value === "summary") loadStandings()
   document.addEventListener("visibilitychange", refreshWhenVisible)
+  document.addEventListener("pointerdown", closePickerOutside)
 })
-onUnmounted(() => document.removeEventListener("visibilitychange", refreshWhenVisible))
+onUnmounted(() => {
+  document.removeEventListener("visibilitychange", refreshWhenVisible)
+  document.removeEventListener("pointerdown", closePickerOutside)
+})
 
 const matches = computed<Match[]>(() =>
   (calendar.value?.matches ?? []).map(decorate).sort(byKickoff),
@@ -130,6 +134,26 @@ const competitions = computed(() => {
 const activeCompetitions = computed(() =>
   competitions.value.filter((entry) => picked.value.includes(entry.key)).map((entry) => entry.key),
 )
+
+// iOS Safari keeps focus on a tapped checkbox when the next tap lands on
+// non-focusable content, so the focus-only DaisyUI dropdown never closes there.
+const pickerRoot = ref<HTMLElement | null>(null)
+const pickerOpen = ref(false)
+
+function closePicker() {
+  pickerOpen.value = false
+  const focused = document.activeElement
+  if (focused instanceof HTMLElement && pickerRoot.value?.contains(focused)) focused.blur()
+}
+
+function togglePicker() {
+  if (pickerOpen.value) closePicker()
+  else pickerOpen.value = true
+}
+
+function closePickerOutside(event: PointerEvent) {
+  if (pickerOpen.value && !pickerRoot.value?.contains(event.target as Node)) closePicker()
+}
 
 function toggle(key: string) {
   const keys = activeCompetitions.value
@@ -312,13 +336,20 @@ function rankingLabel(key: string, fallback: string): string {
         </div>
 
         <div class="mb-4 flex flex-wrap items-center gap-2 print:hidden">
-          <div class="dropdown min-w-56 flex-1">
+          <div
+            ref="pickerRoot"
+            class="dropdown min-w-56 flex-1"
+            :class="{ 'dropdown-open': pickerOpen }"
+            @keydown.escape="closePicker"
+          >
             <div
               tabindex="0"
               role="button"
               class="select h-11 w-full gap-2"
               aria-label="Équipes"
+              :aria-expanded="pickerOpen"
               data-testid="team-picker"
+              @click="togglePicker"
             >
               <TablerIcon class="size-5 shrink-0 text-base-content/70" :paths="USERS_ICON" />
               <span class="flex min-w-0 flex-1 items-center gap-1.5">

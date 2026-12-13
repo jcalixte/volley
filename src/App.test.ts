@@ -246,6 +246,22 @@ describe("App", () => {
     expect(new URL(location.href).searchParams.has("equipe")).toBe(false)
   })
 
+  it("closes the team picker on an outside tap or a second tap on the trigger", async () => {
+    const wrapper = await render()
+    const trigger = wrapper.find('[data-testid="team-picker"]')
+    const picker = () => trigger.element.parentElement!.classList
+    await trigger.trigger("click")
+    expect(picker()).toContain("dropdown-open")
+    await pickRegional(wrapper)
+    expect(picker()).toContain("dropdown-open")
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }))
+    await flushPromises()
+    expect(picker()).not.toContain("dropdown-open")
+    await trigger.trigger("click")
+    await trigger.trigger("click")
+    expect(picker()).not.toContain("dropdown-open")
+  })
+
   it("shows played matches with their score under Résultats", async () => {
     const wrapper = await render()
     const results = wrapper.findAll("button").find((b) => b.text().startsWith("Résultats"))!
