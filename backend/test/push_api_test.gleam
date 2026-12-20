@@ -1,12 +1,14 @@
+import apoena/webpush as apoena
 import gleam/bit_array
 import gleam/http
 import gleam/json
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import volley/ffvb.{Match}
 import volley/push_api
 import volley/store.{Championships, WholeClub}
-import volley/webpush.{Failed, Vapid}
+import volley/webpush.{Failed}
 import wisp/simulate
 
 fn b64(bytes: Int) -> String {
@@ -14,8 +16,13 @@ fn b64(bytes: Int) -> String {
 }
 
 fn point() -> String {
-  let #(public, _) = webpush.generate_p256()
-  bit_array.base64_url_encode(public, False)
+  apoena.generate_vapid_keys().0
+}
+
+fn vapid() -> webpush.Vapid {
+  let #(public, private) = apoena.generate_vapid_keys()
+  let assert Ok(vapid) = webpush.vapid(public, private)
+  vapid
 }
 
 fn body(
@@ -91,7 +98,7 @@ pub fn decode_request_test() {
   assert deduped.scope == Championships(["2MB", "PFA"])
 
   let rejected = fn(text) {
-    let assert Error(_) = push_api.decode_request(text, known, "s")
+    assert push_api.decode_request(text, known, "s") |> result.is_error
   }
   rejected(body(endpoint, 64, 16, ["2MB"]))
   rejected(body(endpoint, 65, 15, ["2MB"]))
@@ -126,11 +133,15 @@ fn fixture() -> ffvb.Match {
 
 pub fn handle_roundtrip_test() {
   let assert Ok(db) = store.open(":memory:")
-  let vapid = Some(Vapid(public_key: <<4, 1, 2>>, private_key: <<1>>))
+  let vapid = vapid()
   let call = fn(request) {
-    push_api.handle(request, Some(db), vapid, fn() { [fixture()] }, fn(_, _) {
-      Failed("offline")
-    })
+    push_api.handle(
+      request,
+      Some(db),
+      Some(vapid),
+      fn() { [fixture()] },
+      fn(_, _) { Failed("offline") },
+    )
   }
   let url =
     "/api/push/subscription?endpoint="
@@ -158,7 +169,8 @@ pub fn handle_roundtrip_test() {
 
   let key = simulate.request(http.Get, "/api/push/key") |> call
   assert key.status == 200
-  assert string.contains(simulate.read_body(key), "\"key\":\"BAEC\"")
+  assert simulate.read_body(key)
+    == "{\"key\":\"" <> webpush.public_key(vapid) <> "\"}"
 }
 
 pub fn handle_without_vapid_is_unavailable_test() {
@@ -175,12 +187,11 @@ pub fn handle_without_vapid_is_unavailable_test() {
 }
 
 pub fn handle_without_database_is_unavailable_test() {
-  let vapid = Some(Vapid(public_key: <<4, 1, 2>>, private_key: <<1>>))
   let response =
     push_api.handle(
       simulate.request(http.Get, "/api/push/key"),
       None,
-      vapid,
+      Some(vapid()),
       fn() { [] },
       fn(_, _) { Failed("offline") },
     )

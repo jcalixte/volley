@@ -1,3 +1,4 @@
+import apoena/webpush as apoena
 import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/erlang/process
@@ -63,9 +64,12 @@ pub fn decode_request(
     string.byte_size(endpoint) <= max_endpoint_bytes,
     "endpoint too long",
   )
-  use p256dh <- result.try(key(p256dh, 65))
-  use <- guard(webpush.valid_public_key(p256dh), "p256dh is not a P-256 point")
-  use auth <- result.try(key(auth, 16))
+  use _ <- result.try(
+    apoena.subscription(endpoint:, p256dh:, auth:)
+    |> result.map_error(subscription_error),
+  )
+  use p256dh <- result.try(key(p256dh))
+  use auth <- result.try(key(auth))
   let keys = list.unique(championships)
   use <- guard(
     list.all(keys, fn(key) { key != "" && list.contains(known, key) }),
@@ -89,15 +93,17 @@ fn guard(
   }
 }
 
-fn key(text: String, size: Int) -> Result(BitArray, String) {
-  case bit_array.base64_url_decode(text) {
-    Ok(bytes) ->
-      case bit_array.byte_size(bytes) == size {
-        True -> Ok(bytes)
-        False -> Error("key has the wrong size")
-      }
-    Error(_) -> Error("key is not base64url")
+fn subscription_error(error: apoena.SubscriptionError) -> String {
+  case error {
+    apoena.InvalidEndpoint -> "endpoint is not an https URL"
+    apoena.InvalidP256dh -> "p256dh is not a P-256 point"
+    apoena.InvalidAuth -> "auth is not a 16-byte secret"
   }
+}
+
+fn key(text: String) -> Result(BitArray, String) {
+  bit_array.base64_url_decode(string.trim(text))
+  |> result.replace_error("key is not base64url")
 }
 
 pub fn handle(
@@ -123,7 +129,7 @@ pub fn handle(
 
 fn public_key(vapid: Vapid) -> wisp.Response {
   json.object([
-    #("key", json.string(bit_array.base64_url_encode(vapid.public_key, False))),
+    #("key", json.string(webpush.public_key(vapid))),
   ])
   |> json.to_string
   |> wisp.json_response(200)

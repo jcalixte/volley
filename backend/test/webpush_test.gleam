@@ -1,96 +1,93 @@
+import apoena/webpush as apoena
 import gleam/bit_array
+import gleam/http
+import gleam/http/request.{type Request}
+import gleam/http/response.{type Response}
 import gleam/string
-import volley/webpush
+import volley/webpush.{Delivered, Failed, Gone, Target}
 
-@external(erlang, "volley_ffi", "generate_p256")
-fn generate_p256() -> #(BitArray, BitArray)
-
-@external(erlang, "volley_ffi", "es256_verify")
-fn es256_verify(data: BitArray, signature: BitArray, public: BitArray) -> Bool
-
-fn b64(text: String) -> BitArray {
-  let assert Ok(bits) = bit_array.base64_url_decode(text)
-  bits
+fn vapid() -> webpush.Vapid {
+  let #(public, private) = apoena.generate_vapid_keys()
+  let assert Ok(vapid) = webpush.vapid(public, private)
+  vapid
 }
 
-// RFC 8291 §5 and Appendix A
-pub fn encrypt_matches_rfc8291_example_test() {
-  let target =
-    webpush.Target(
-      endpoint: "https://push.example.net/push/JzLQ3raZJfFBR0aqvOMsLrt54w4rJUsV",
-      p256dh: b64(
-        "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
-      ),
-      auth: b64("BTBZMqHH6r4Tts7J_aSIgg"),
-    )
-  let expected =
-    b64(
-      "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27ml"
-      <> "mlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPT"
-      <> "pK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN",
-    )
-
-  let assert Ok(body) =
-    webpush.encrypt(
-      <<"When I grow up, I want to be a watermelon":utf8>>,
-      target,
-      b64("DGv6ra1nlYgDCS1FRnbzlw"),
-      b64("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"),
-      b64(
-        "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8",
-      ),
-    )
-
-  let assert True = body == expected
+fn target() -> webpush.Target {
+  let #(point, _) = apoena.generate_vapid_keys()
+  let assert Ok(p256dh) = bit_array.base64_url_decode(point)
+  Target(endpoint: "https://fcm.googleapis.com/fcm/send/x", p256dh:, auth: <<
+    7:size(128),
+  >>)
 }
 
-pub fn jwt_verifies_with_public_key_test() {
-  let #(public, private) = generate_p256()
-  let vapid = webpush.Vapid(public_key: public, private_key: private)
-
-  let token =
-    webpush.jwt(
-      "https://fcm.googleapis.com",
-      "https://volley.apoena.dev",
-      1_800_000_000,
-      vapid,
-    )
-
-  let assert [header, claims, signature] = string.split(token, ".")
-  let assert Ok("{\"typ\":\"JWT\",\"alg\":\"ES256\"}") =
-    bit_array.to_string(b64(header))
-  let assert Ok(claims_json) = bit_array.to_string(b64(claims))
-  let assert True =
-    string.contains(claims_json, "\"aud\":\"https://fcm.googleapis.com\"")
-  let assert True = string.contains(claims_json, "\"exp\":1800000000")
-  let assert True =
-    string.contains(claims_json, "\"sub\":\"https://volley.apoena.dev\"")
-  let signature = b64(signature)
-  let assert 64 = bit_array.byte_size(signature)
-  let assert True =
-    es256_verify(<<header:utf8, ".":utf8, claims:utf8>>, signature, public)
+fn answering(
+  status: Int,
+) -> fn(Request(BitArray)) -> Result(Response(BitArray), String) {
+  fn(_) { Ok(response.new(status) |> response.set_body(<<>>)) }
 }
 
-pub fn audience_test() {
-  let assert "https://fcm.googleapis.com" =
-    webpush.audience("https://fcm.googleapis.com/fcm/send/abc")
+pub fn vapid_accepts_a_matching_key_pair_test() {
+  let #(public, private) = apoena.generate_vapid_keys()
+  let assert Ok(vapid) = webpush.vapid(public, private)
+  assert webpush.public_key(vapid) == public
+}
+
+pub fn vapid_rejects_a_mismatched_key_pair_test() {
+  let #(public, _) = apoena.generate_vapid_keys()
+  let #(_, private) = apoena.generate_vapid_keys()
+  let assert Error(Nil) = webpush.vapid(public, private)
 }
 
 pub fn vapid_from_env_without_keys_test() {
   let assert Error(Nil) = webpush.vapid_from_env()
 }
 
-pub fn send_with_invalid_subscriber_key_fails_test() {
-  let #(public, private) = generate_p256()
-  // 65 bytes in uncompressed form, but (1, 1) is not on P-256.
-  let not_on_curve = <<4, 1:size(256), 1:size(256)>>
-  let target =
-    webpush.Target(
-      endpoint: "https://127.0.0.1:1/never-reached",
-      p256dh: not_on_curve,
-      auth: <<0:size(128)>>,
-    )
+pub fn deliver_posts_an_encrypted_message_to_the_endpoint_test() {
+  let outcome =
+    webpush.deliver(target(), "{}", vapid(), fn(req) {
+      assert req.method == http.Post
+      assert req.host == "fcm.googleapis.com"
+      assert req.path == "/fcm/send/x"
+      assert request.get_header(req, "content-encoding") == Ok("aes128gcm")
+      let assert Ok("vapid t=" <> _) = request.get_header(req, "authorization")
+      Ok(response.new(201) |> response.set_body(<<>>))
+    })
+  assert outcome == Delivered
+}
 
-  let assert webpush.Failed("invalid subscriber key") =
-    webpush.send(target, "{}", webpush.Vapid(public, private))
+pub fn deliver_maps_push_service_answers_test() {
+  let send = fn(status) {
+    webpush.deliver(target(), "{}", vapid(), answering(status))
+  }
+  assert send(200) == Delivered
+  assert send(404) == Gone
+  assert send(410) == Gone
+  assert send(429) == Failed("push service returned HTTP 429")
+  assert send(503) == Failed("push service returned HTTP 503")
+  assert send(400) == Failed("push service returned HTTP 400")
+}
+
+pub fn deliver_reports_a_transport_error_test() {
+  let outcome =
+    webpush.deliver(target(), "{}", vapid(), fn(_) { Error("timeout") })
+  assert outcome == Failed("transport error: timeout")
+}
+
+pub fn deliver_to_an_invalid_stored_subscription_is_gone_test() {
+  let never = fn(_) { panic as "an invalid subscription must not be sent" }
+  // 65 bytes in uncompressed form, but (1, 1) is not on P-256.
+  let off_curve = Target(..target(), p256dh: <<4, 1:size(256), 1:size(256)>>)
+  assert webpush.deliver(off_curve, "{}", vapid(), never) == Gone
+
+  let short_auth = Target(..target(), auth: <<1, 2, 3>>)
+  assert webpush.deliver(short_auth, "{}", vapid(), never) == Gone
+
+  let plain_http = Target(..target(), endpoint: "http://fcm.googleapis.com/x")
+  assert webpush.deliver(plain_http, "{}", vapid(), never) == Gone
+}
+
+pub fn deliver_refuses_an_oversized_payload_test() {
+  let payload = string.repeat("a", apoena.max_payload_size + 1)
+  let outcome = webpush.deliver(target(), payload, vapid(), answering(201))
+  assert outcome == Failed("payload too large")
 }
