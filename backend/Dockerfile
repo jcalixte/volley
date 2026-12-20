@@ -1,9 +1,19 @@
-FROM ghcr.io/gleam-lang/gleam:v1.17.0-erlang-alpine AS build
-WORKDIR /app
-COPY . .
+FROM ghcr.io/gleam-lang/gleam:v1.19.2-erlang-alpine AS build
 # esqlite compiles its SQLite NIF from C.
 RUN apk add --no-cache build-base
-RUN gleam export erlang-shipment
+WORKDIR /app
+# Dependencies compile in a layer keyed on the manifest alone, so a source change reuses it:
+# esqlite builds the SQLite C amalgamation, over a minute on the deploy host.
+COPY gleam.toml manifest.toml ./
+RUN mkdir src && echo 'pub fn main() { Nil }' > src/volley.gleam && gleam build && rm -rf src
+COPY . .
+RUN gleam build
+# `gleam export erlang-shipment` always recompiles every dependency from scratch, so ship the
+# build above instead, laid out like a shipment (dev-only packages included).
+RUN set -e; mkdir /shipment; cd build/dev/erlang; for ebin in */ebin; do \
+      p=${ebin%/ebin}; mkdir /shipment/$p; cp -r $ebin /shipment/$p/; \
+      if [ -d $p/priv ]; then cp -r $p/priv /shipment/$p/; fi; \
+    done
 
 # Same OTP major as the build image — BEAM files are not backwards compatible.
 FROM erlang:29-alpine
@@ -11,6 +21,7 @@ FROM erlang:29-alpine
 # the call to ffvbbeach.org fails handshake instead of returning the calendar.
 RUN apk add --no-cache ca-certificates && update-ca-certificates
 WORKDIR /app
-COPY --from=build /app/build/erlang-shipment ./
+COPY --from=build /shipment ./
 EXPOSE 8000
-ENTRYPOINT ["./entrypoint.sh", "run"]
+# What the entrypoint.sh of `gleam export erlang-shipment` runs.
+ENTRYPOINT ["sh", "-c", "exec erl -pa /app/*/ebin -eval 'volley@@main:run(volley)' -noshell"]
