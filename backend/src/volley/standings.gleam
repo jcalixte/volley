@@ -59,11 +59,7 @@ pub type Table {
 
 pub fn fetch(club: String) -> Result(List(Table), String) {
   let req =
-    request.new()
-    |> request.set_method(http.Get)
-    |> request.set_scheme(http.Https)
-    |> request.set_host(host)
-    |> request.set_path(standings_path)
+    ffvb.request(http.Get, standings_path)
     |> request.set_query([#("cnclub", club)])
     |> request.set_body(<<>>)
 

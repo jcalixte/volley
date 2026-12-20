@@ -20,7 +20,21 @@ pub const club_name = "VIE AU GRAND AIR DE ST MAUR"
 
 pub const season = "2026/2027"
 
-const host = "www.ffvbbeach.org"
+pub const host = "www.ffvbbeach.org"
+
+/// FFVB's nginx answers 403 to a request without a User-Agent, and Erlang's
+/// httpc sends none.
+pub const user_agent = "volley.apoena.dev"
+
+pub fn request(method: http.Method, path: String) -> request.Request(BitArray) {
+  request.new()
+  |> request.set_method(method)
+  |> request.set_scheme(http.Https)
+  |> request.set_host(host)
+  |> request.set_path(path)
+  |> request.set_header("user-agent", user_agent)
+  |> request.set_body(<<>>)
+}
 
 const export_path = "/ffvbapp/resu/vbspo_calendrier_export_club.php"
 
@@ -56,11 +70,7 @@ pub fn fetch(club: String) -> Result(List(Match), String) {
     "cnclub=" <> club <> "&cal_saison=" <> season <> "&typ_edition=E&type=RES"
 
   let req =
-    request.new()
-    |> request.set_method(http.Post)
-    |> request.set_scheme(http.Https)
-    |> request.set_host(host)
-    |> request.set_path(export_path)
+    request(http.Post, export_path)
     |> request.set_header("content-type", "application/x-www-form-urlencoded")
     |> request.set_body(<<form:utf8>>)
 

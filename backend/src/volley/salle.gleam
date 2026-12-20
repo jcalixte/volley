@@ -35,11 +35,7 @@ pub fn fetch_address(entity: String, code: String) -> Result(String, String) {
     ])
 
   let req =
-    request.new()
-    |> request.set_method(http.Post)
-    |> request.set_scheme(http.Https)
-    |> request.set_host(host)
-    |> request.set_path(sheet_path)
+    ffvb.request(http.Post, sheet_path)
     |> request.set_header("content-type", "application/x-www-form-urlencoded")
     |> request.set_body(<<form:utf8>>)
 
