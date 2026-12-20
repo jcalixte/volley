@@ -4,8 +4,10 @@ RUN apk add --no-cache build-base
 WORKDIR /app
 # Dependencies compile in a layer keyed on the manifest alone, so a source change reuses it:
 # esqlite builds the SQLite C amalgamation, over a minute on the deploy host.
+# Drop the stub's build too: COPY keeps the checkout's older mtimes, so gleam would keep it.
 COPY gleam.toml manifest.toml ./
-RUN mkdir src && echo 'pub fn main() { Nil }' > src/volley.gleam && gleam build && rm -rf src
+RUN mkdir src && echo 'pub fn main() { Nil }' > src/volley.gleam && gleam build \
+  && rm -rf src build/dev/erlang/volley
 COPY . .
 RUN gleam build
 # `gleam export erlang-shipment` always recompiles every dependency from scratch, so ship the
