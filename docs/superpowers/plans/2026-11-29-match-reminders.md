@@ -1,5 +1,7 @@
 # Match Reminders Implementation Plan
 
+> **Superseded in part (2026-12-20):** the Web Push encryption and VAPID signing this plan writes in `volley_ffi.erl` and `volley/webpush.gleam` now come from the [`apoena_webpush`](https://hex.pm/packages/apoena_webpush) package. `volley/webpush.gleam` is a thin adapter over it, and the FFI keeps only `pdf_text`, `getenv` and `rescue`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Send a web push at 11:00 Paris time the day before each home-club match to every device subscribed to that match's championship.
