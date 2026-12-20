@@ -174,3 +174,14 @@ pub fn ttl_is_long_on_weekdays_test() {
   volley.ttl_seconds(1_794_004_200) |> should.equal(21_600)
   volley.ttl_seconds(1_794_180_600) |> should.equal(21_600)
 }
+
+pub fn route_names_the_push_routes_test() {
+  assert volley.route(["api", "push", "key"]) == "/api/push/key"
+  assert volley.route(["api", "push", "subscription"])
+    == "/api/push/subscription"
+}
+
+pub fn unknown_paths_stay_out_of_route_test() {
+  assert volley.route(["api", "push", "s3cr3t"]) == "unmatched"
+  assert volley.route(["api", "matches", "0941410"]) == "unmatched"
+}

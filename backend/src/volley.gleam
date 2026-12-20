@@ -1,3 +1,4 @@
+import apoena/otel
 import gleam/bit_array
 import gleam/bool
 import gleam/crypto
@@ -123,6 +124,7 @@ fn secret_key_base() -> String {
 fn handle_request(stores: Stores, req: wisp.Request) -> wisp.Response {
   use <- wisp.log_request(req)
   use <- wisp.rescue_crashes
+  use <- trace(req)
 
   case wisp.path_segments(req) {
     ["api", "health"] -> wisp.ok()
@@ -131,6 +133,29 @@ fn handle_request(stores: Stores, req: wisp.Request) -> wisp.Response {
     ["api", "calendar.ics"] -> feed(stores.matches, req)
     ["api", "push", ..] -> push(stores, req)
     _ -> wisp.not_found()
+  }
+}
+
+/// The Coolify health check polls every 10 s, so it stays untraced.
+fn trace(req: wisp.Request, handler: fn() -> wisp.Response) -> wisp.Response {
+  case wisp.path_segments(req) {
+    ["api", "health"] -> handler()
+    ["api", ..] as segments -> otel.trace(req, route(segments), handler)
+    _ -> handler()
+  }
+}
+
+/// The route template for the span name. Mirrors `handle_request` and the
+/// push routes in `push_api.handle`.
+pub fn route(segments: List(String)) -> String {
+  case segments {
+    ["api", "health"] -> "/api/health"
+    ["api", "matches"] -> "/api/matches"
+    ["api", "standings"] -> "/api/standings"
+    ["api", "calendar.ics"] -> "/api/calendar.ics"
+    ["api", "push", "key"] -> "/api/push/key"
+    ["api", "push", "subscription"] -> "/api/push/subscription"
+    _ -> "unmatched"
   }
 }
 

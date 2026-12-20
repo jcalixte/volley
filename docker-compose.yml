@@ -16,6 +16,11 @@ services:
     environment:
       - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY}
       - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY}
+      # Tracing stays off until Coolify sets OTEL_TRACES_EXPORTER=otlp and the endpoint.
+      - OTEL_SERVICE_NAME=volley
+      - OTEL_TRACES_EXPORTER=${OTEL_TRACES_EXPORTER:-none}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-http://localhost:4318}
+      - OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS:-}
     # Failed-refresh log and volley.sqlite; must outlive the container across deploys.
     volumes:
       - incidents:/data
