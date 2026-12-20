@@ -26,7 +26,7 @@ gleam_crypto = ">= 1.6.0 and < 2.0.0"
 simplifile = ">= 2.7.0 and < 3.0.0"
 sqlight = ">= 1.2.0 and < 2.0.0"
 apoena_webpush = ">= 1.0.0 and < 2.0.0"
-apoena_otel = ">= 1.0.0 and < 2.0.0"
+wisp_otel = ">= 1.0.0 and < 2.0.0"
 
 [dev_dependencies]
 gleeunit = ">= 1.0.0 and < 2.0.0"

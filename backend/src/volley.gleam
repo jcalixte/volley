@@ -1,4 +1,3 @@
-import apoena/otel
 import gleam/bit_array
 import gleam/bool
 import gleam/crypto
@@ -27,6 +26,7 @@ import volley/store
 import volley/webpush
 import wisp
 import wisp/wisp_mist
+import wisp_otel
 
 const weekend_ttl_seconds = 900
 
@@ -140,7 +140,7 @@ fn handle_request(stores: Stores, req: wisp.Request) -> wisp.Response {
 fn trace(req: wisp.Request, handler: fn() -> wisp.Response) -> wisp.Response {
   case wisp.path_segments(req) {
     ["api", "health"] -> handler()
-    ["api", ..] as segments -> otel.trace(req, route(segments), handler)
+    ["api", ..] as segments -> wisp_otel.trace(req, route(segments), handler)
     _ -> handler()
   }
 }

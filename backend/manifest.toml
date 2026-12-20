@@ -8,7 +8,6 @@
 
 packages = [
   { name = "acceptor_pool", version = "1.0.1", build_tools = ["rebar3"], requirements = [], otp_app = "acceptor_pool", source = "hex", outer_checksum = "F172F3D74513E8EDD445C257D596FC84DBDD56D2C6FA287434269648AE5A421E" },
-  { name = "apoena_otel", version = "1.0.0", build_tools = ["gleam"], requirements = ["gleam_http", "gleam_stdlib", "glotel", "wisp"], otp_app = "apoena_otel", source = "hex", outer_checksum = "0E76548D3B3DD8BDEA55EFE16C52A55D2F2A7961021B9E613DE302FA41E81ABB" },
   { name = "apoena_webpush", version = "1.0.1", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_http", "gleam_json", "gleam_stdlib"], otp_app = "apoena_webpush", source = "hex", outer_checksum = "BBF35DB8B7E55C1160C21CB8896E59E969F3582D147EFE906F6EFCD137484BAB" },
   { name = "ctx", version = "0.6.0", build_tools = ["rebar3"], requirements = [], otp_app = "ctx", source = "hex", outer_checksum = "A14ED2D1B67723DBEBBE423B28D7615EB0BDCBA6FF28F2D1F1B0A7E1D4AA5FC2" },
   { name = "directories", version = "1.2.0", build_tools = ["gleam"], requirements = ["envoy", "gleam_stdlib", "platform", "simplifile"], otp_app = "directories", source = "hex", outer_checksum = "D13090CFCDF6759B87217E8DDD73A75903A700148A82C1D33799F333E249BF9E" },
@@ -46,10 +45,10 @@ packages = [
   { name = "tls_certificate_check", version = "1.37.0", build_tools = ["rebar3"], requirements = ["ssl_verify_fun"], otp_app = "tls_certificate_check", source = "hex", outer_checksum = "B14FE31FAA5A3E98BBD3748D8E02239FBCFB2599457716DF0F22924FF3D4E8F6" },
   { name = "ts_chatterbox", version = "0.16.0", build_tools = ["rebar3"], requirements = ["hpack_erl"], otp_app = "chatterbox", source = "hex", outer_checksum = "34C145C702F3A8D22F49A189EB34579EF3DB68F9A98A82D19B5CF6E390AAD54F" },
   { name = "wisp", version = "2.2.2", build_tools = ["gleam"], requirements = ["directories", "exception", "filepath", "gleam_crypto", "gleam_erlang", "gleam_http", "gleam_json", "gleam_stdlib", "houdini", "logging", "marceau", "mist", "simplifile"], otp_app = "wisp", source = "hex", outer_checksum = "5FF5F1E288C3437252ABB93D8F9CF42FF652CE7AD54480CFE736038DC09C4F22" },
+  { name = "wisp_otel", version = "1.0.0", build_tools = ["gleam"], requirements = ["gleam_http", "gleam_stdlib", "glotel", "wisp"], otp_app = "wisp_otel", source = "hex", outer_checksum = "1394C3DC9C6D8DBDEDCF5CE463C18B1D00E05C510A9F8E8581166F819F43E80C" },
 ]
 
 [requirements]
-apoena_otel = { version = ">= 1.0.0 and < 2.0.0" }
 apoena_webpush = { version = ">= 1.0.0 and < 2.0.0" }
 gleam_crypto = { version = ">= 1.6.0 and < 2.0.0" }
 gleam_erlang = { version = ">= 1.3.0 and < 2.0.0" }
@@ -64,3 +63,4 @@ mist = { version = ">= 6.0.3 and < 7.0.0" }
 simplifile = { version = ">= 2.7.0 and < 3.0.0" }
 sqlight = { version = ">= 1.2.0 and < 2.0.0" }
 wisp = { version = ">= 2.2.2 and < 3.0.0" }
+wisp_otel = { version = ">= 1.0.0 and < 2.0.0" }
