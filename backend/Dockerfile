@@ -25,5 +25,8 @@ RUN apk add --no-cache ca-certificates && update-ca-certificates
 WORKDIR /app
 COPY --from=build /shipment ./
 EXPOSE 8000
+# Sized for an idle app on a shared host: one scheduler, one dirty CPU and one dirty IO thread,
+# no busy waiting, the minimal allocator profile. About 20% less memory (server ADR 0002).
+ENV ERL_FLAGS="+S 1:1 +SDcpu 1:1 +SDio 1 +A 1 +sbwt none +sbwtdcpu none +sbwtdio none +Mea min"
 # What the entrypoint.sh of `gleam export erlang-shipment` runs.
 ENTRYPOINT ["sh", "-c", "exec erl -pa /app/*/ebin -eval 'volley@@main:run(volley)' -noshell"]
