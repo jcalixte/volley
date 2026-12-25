@@ -111,13 +111,14 @@ const standings: Standings = {
   ],
 }
 
-function stubFetch(body: Calendar, ok = true, tables: Standings = standings) {
+function stubFetch(body: Calendar, ok: boolean | number = true, tables: Standings = standings) {
+  const status = typeof ok === "number" ? ok : ok ? 200 : 502
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) =>
       Promise.resolve({
-        ok,
-        status: ok ? 200 : 502,
+        ok: status < 400,
+        status,
         json: () => Promise.resolve(url.startsWith("/api/standings") ? tables : body),
       }),
     ),
@@ -315,6 +316,13 @@ describe("App", () => {
     const wrapper = mount(App)
     await flushPromises()
     expect(wrapper.text()).toContain("injoignable")
+  })
+
+  it("says FFVB is in maintenance when the API answers 503", async () => {
+    stubFetch(calendar, 503)
+    const wrapper = mount(App)
+    await flushPromises()
+    expect(wrapper.text()).toContain("en maintenance")
   })
 })
 

@@ -87,8 +87,13 @@ export function teamColor(index: number): string {
   return TEAM_COLORS[index % TEAM_COLORS.length]
 }
 
+/** The API answers 503 only while FFVB shows its maintenance page. */
+export const MAINTENANCE =
+  "Le site de la FFVB est en maintenance : les matchs reviendront avec lui."
+
 export async function fetchCalendar(): Promise<Calendar> {
   const response = await fetch(`/api/matches${clubQuery()}`)
+  if (response.status === 503) throw new Error(MAINTENANCE)
   if (!response.ok) throw new Error(`Le calendrier FFVB est injoignable (${response.status})`)
   return response.json()
 }

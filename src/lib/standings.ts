@@ -1,4 +1,5 @@
 import { clubQuery } from "@/lib/club"
+import { MAINTENANCE } from "@/lib/matches"
 
 export interface StandingRow {
   rank: number
@@ -39,6 +40,7 @@ export interface Standings {
 
 export async function fetchStandings(): Promise<Standings> {
   const response = await fetch(`/api/standings${clubQuery()}`)
+  if (response.status === 503) throw new Error(MAINTENANCE)
   if (!response.ok) throw new Error(`Le classement FFVB est injoignable (${response.status})`)
   return response.json()
 }
