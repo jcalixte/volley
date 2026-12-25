@@ -21,6 +21,7 @@ import volley/paris
 import volley/push_api
 import volley/reminder_job
 import volley/salle
+import volley/snapshot
 import volley/standings.{type Table}
 import volley/store
 import volley/webpush
@@ -129,8 +130,8 @@ fn handle_request(stores: Stores, req: wisp.Request) -> wisp.Response {
   case wisp.path_segments(req) {
     ["api", "health"] -> wisp.ok()
     ["api", "matches"] -> matches(stores, req)
-    ["api", "standings"] -> ranking(stores.standings, req)
-    ["api", "calendar.ics"] -> feed(stores.matches, req)
+    ["api", "standings"] -> ranking(stores, req)
+    ["api", "calendar.ics"] -> feed(stores, req)
     ["api", "push", ..] -> push(stores, req)
     _ -> wisp.not_found()
   }
@@ -171,19 +172,18 @@ fn push(stores: Stores, req: wisp.Request) -> wisp.Response {
 }
 
 fn home_matches(stores: Stores, force: Bool) -> List(Match) {
-  let document = "calendar " <> ffvb.club_code
-  let fetch = fn() { ffvb.fetch(ffvb.club_code) }
+  let source = calendar(ffvb.club_code)
   let fetched = case force {
     True ->
       refresh(
-        document,
+        stores.db,
         stores.matches,
         ffvb.club_code,
-        fetch,
-        cache.read(stores.matches, ffvb.club_code),
+        source,
+        cached(stores.db, stores.matches, ffvb.club_code, source),
         now_seconds(),
       )
-    False -> current(document, stores.matches, ffvb.club_code, fetch)
+    False -> current(stores.db, stores.matches, ffvb.club_code, source)
   }
   case fetched {
     Ok(#(matches, _, _)) -> matches
@@ -265,8 +265,7 @@ fn club(req: wisp.Request, next: fn(String) -> wisp.Response) -> wisp.Response {
 
 fn matches(stores: Stores, req: wisp.Request) -> wisp.Response {
   use code <- club(req)
-  let fetch = fn() { ffvb.fetch(code) }
-  case current("calendar " <> code, stores.matches, code, fetch) {
+  case current(stores.db, stores.matches, code, calendar(code)) {
     Error(reason) -> failure(reason)
     Ok(#(fetched, fetched_at, stale)) ->
       ffvb.to_json(
@@ -281,11 +280,9 @@ fn matches(stores: Stores, req: wisp.Request) -> wisp.Response {
   }
 }
 
-fn ranking(store: Cache(List(Table)), req: wisp.Request) -> wisp.Response {
+fn ranking(stores: Stores, req: wisp.Request) -> wisp.Response {
   use code <- club(req)
-  case
-    current("standings " <> code, store, code, fn() { standings.fetch(code) })
-  {
+  case current(stores.db, stores.standings, code, tables(code)) {
     Error(reason) -> failure(reason)
     Ok(#(fetched, fetched_at, stale)) ->
       standings.to_json(fetched, fetched_at, stale)
@@ -294,9 +291,9 @@ fn ranking(store: Cache(List(Table)), req: wisp.Request) -> wisp.Response {
   }
 }
 
-fn feed(store: Cache(List(Match)), req: wisp.Request) -> wisp.Response {
-  let fetch = fn() { ffvb.fetch(ffvb.club_code) }
-  case current("calendar " <> ffvb.club_code, store, ffvb.club_code, fetch) {
+fn feed(stores: Stores, req: wisp.Request) -> wisp.Response {
+  let source = calendar(ffvb.club_code)
+  case current(stores.db, stores.matches, ffvb.club_code, source) {
     Error(reason) -> failure(reason)
     Ok(#(fetched, _, _)) -> {
       let wanted = case wisp.get_query(req) |> list.key_find("equipe") {
@@ -382,15 +379,8 @@ fn warm_addresses(stores: Stores) -> Nil {
 }
 
 fn warm_once(stores: Stores) -> Nil {
-  let fetch = fn() { ffvb.fetch(ffvb.club_code) }
-  case
-    current(
-      "calendar " <> ffvb.club_code,
-      stores.matches,
-      ffvb.club_code,
-      fetch,
-    )
-  {
+  let source = calendar(ffvb.club_code)
+  case current(stores.db, stores.matches, ffvb.club_code, source) {
     Error(_) -> Nil
     Ok(#(fetched, _, _)) -> {
       let now = timestamp.system_time()
@@ -425,37 +415,95 @@ fn feed_name(selected: List(Match), wanted: List(String)) -> String {
   }
 }
 
+/// One FFVB document: downloaded raw, so the last good answer can be kept in
+/// volley.sqlite, then read into values.
+type Source(value) {
+  Source(
+    document: String,
+    download: fn() -> Result(String, String),
+    read: fn(String) -> Result(value, String),
+  )
+}
+
+fn calendar(code: String) -> Source(List(Match)) {
+  Source(
+    document: "calendar " <> code,
+    download: fn() { ffvb.download_calendar(code) },
+    read: ffvb.read(_, code),
+  )
+}
+
+fn tables(code: String) -> Source(List(Table)) {
+  Source(
+    document: "standings " <> code,
+    download: fn() { standings.download(code) },
+    read: standings.read(_, code),
+  )
+}
+
+/// FFVB renumbers poules between seasons, so a snapshot never outlives one.
+fn snapshot_key(source: Source(value)) -> String {
+  source.document <> " " <> ffvb.season
+}
+
 fn current(
-  document: String,
+  db: Option(sqlight.Connection),
   store: Cache(value),
   key: String,
-  fetch: fn() -> Result(value, String),
+  source: Source(value),
 ) -> Result(#(value, Int, Bool), String) {
   let now = now_seconds()
-  let cached = cache.read(store, key)
 
-  case cached {
+  case cached(db, store, key, source) {
     Some(entry) ->
       case now - entry.fetched_at < ttl_seconds(now) {
         True -> Ok(#(entry.value, entry.fetched_at, False))
-        False -> refresh(document, store, key, fetch, cached, now)
+        False -> refresh(db, store, key, source, Some(entry), now)
       }
-    None -> refresh(document, store, key, fetch, None, now)
+    None -> refresh(db, store, key, source, None, now)
+  }
+}
+
+/// Memory first, then the snapshot a previous container left on the volume.
+fn cached(
+  db: Option(sqlight.Connection),
+  store: Cache(value),
+  key: String,
+  source: Source(value),
+) -> Option(cache.Entry(value)) {
+  use <- option.lazy_or(cache.read(store, key))
+  use db <- option.then(db)
+  use #(body, fetched_at) <- option.then(snapshot.load(db, snapshot_key(source)))
+  case source.read(body) {
+    Ok(value) -> {
+      cache.write(store, key, value, fetched_at)
+      Some(cache.Entry(value, fetched_at))
+    }
+    Error(_) -> None
   }
 }
 
 fn refresh(
-  document: String,
+  db: Option(sqlight.Connection),
   store: Cache(value),
   key: String,
-  fetch: fn() -> Result(value, String),
+  source: Source(value),
   fallback: Option(cache.Entry(value)),
   now: Int,
 ) -> Result(#(value, Int, Bool), String) {
-  case fetch() {
-    Ok(fetched) -> {
-      cache.write(store, key, fetched, now)
-      Ok(#(fetched, now, False))
+  let fetched = {
+    use body <- result.try(source.download())
+    use value <- result.map(source.read(body))
+    #(body, value)
+  }
+  case fetched {
+    Ok(#(body, value)) -> {
+      cache.write(store, key, value, now)
+      case db {
+        Some(db) -> snapshot.save(db, snapshot_key(source), body, now)
+        None -> Nil
+      }
+      Ok(#(value, now, False))
     }
     Error(reason) -> {
       let served = case fallback {
@@ -464,8 +512,12 @@ fn refresh(
         None -> "no copy at all"
       }
       let message =
-        document <> " refresh failed, serving " <> served <> ": " <> reason
-      incidents.record(document:, served:, reason:)
+        source.document
+        <> " refresh failed, serving "
+        <> served
+        <> ": "
+        <> reason
+      incidents.record(document: source.document, served:, reason:)
 
       case fallback {
         Some(entry) -> {
@@ -481,10 +533,20 @@ fn refresh(
   }
 }
 
-fn failure(reason: String) -> wisp.Response {
-  json.object([#("error", json.string(reason))])
+/// 503 while FFVB shows its maintenance page, so the page can say so; 502 for
+/// any other upstream failure.
+pub fn failure(reason: String) -> wisp.Response {
+  let maintenance = reason == ffvb.maintenance
+  let status = case maintenance {
+    True -> 503
+    False -> 502
+  }
+  json.object([
+    #("error", json.string(reason)),
+    #("maintenance", json.bool(maintenance)),
+  ])
   |> json.to_string
-  |> wisp.json_response(502)
+  |> wisp.json_response(status)
 }
 
 fn now_seconds() -> Int {

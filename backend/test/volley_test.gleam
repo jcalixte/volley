@@ -185,3 +185,11 @@ pub fn unknown_paths_stay_out_of_route_test() {
   assert volley.route(["api", "push", "s3cr3t"]) == "unmatched"
   assert volley.route(["api", "matches", "0941410"]) == "unmatched"
 }
+
+pub fn failure_answers_503_while_ffvb_is_in_maintenance_test() {
+  volley.failure(ffvb.maintenance).status |> should.equal(503)
+}
+
+pub fn failure_answers_502_for_any_other_upstream_error_test() {
+  volley.failure("upstream returned HTTP 500").status |> should.equal(502)
+}

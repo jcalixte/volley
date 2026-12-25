@@ -65,15 +65,11 @@ pub fn is_club_code(text: String) -> Bool {
   })
 }
 
-pub fn fetch(club: String) -> Result(List(Match), String) {
-  let form =
-    "cnclub=" <> club <> "&cal_saison=" <> season <> "&typ_edition=E&type=RES"
+/// Why a refresh failed when FFVB answers with its maintenance page.
+pub const maintenance = "FFVB is under maintenance"
 
-  let req =
-    request(http.Post, export_path)
-    |> request.set_header("content-type", "application/x-www-form-urlencoded")
-    |> request.set_body(<<form:utf8>>)
-
+/// The body of a 200 answer, decoded from windows-1252.
+pub fn download(req: request.Request(BitArray)) -> Result(String, String) {
   let config =
     httpc.configure()
     |> httpc.follow_redirects(True)
@@ -84,14 +80,37 @@ pub fn fetch(club: String) -> Result(List(Match), String) {
     |> result.replace_error("could not reach " <> host),
   )
 
+  let body = cp1252.decode(response.body)
   case response.status {
-    200 ->
-      case parse(cp1252.decode(response.body), club) {
-        [] -> Error("upstream returned no matches")
-        matches -> Ok(matches)
+    200 -> Ok(body)
+    503 ->
+      case string.contains(string.lowercase(body), "maintenance") {
+        True -> Error(maintenance)
+        False -> Error("upstream returned HTTP 503")
       }
     status -> Error("upstream returned HTTP " <> string.inspect(status))
   }
+}
+
+pub fn download_calendar(club: String) -> Result(String, String) {
+  let form =
+    "cnclub=" <> club <> "&cal_saison=" <> season <> "&typ_edition=E&type=RES"
+
+  request(http.Post, export_path)
+  |> request.set_header("content-type", "application/x-www-form-urlencoded")
+  |> request.set_body(<<form:utf8>>)
+  |> download
+}
+
+pub fn read(csv: String, club: String) -> Result(List(Match), String) {
+  case parse(csv, club) {
+    [] -> Error("upstream returned no matches")
+    matches -> Ok(matches)
+  }
+}
+
+pub fn fetch(club: String) -> Result(List(Match), String) {
+  download_calendar(club) |> result.try(read(_, club))
 }
 
 pub fn parse(csv: String, club: String) -> List(Match) {

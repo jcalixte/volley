@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS sent_reminders (
   endpoint TEXT,
   PRIMARY KEY (match_code, date, endpoint)
 );
+CREATE TABLE IF NOT EXISTS snapshots (
+  document TEXT PRIMARY KEY,
+  body TEXT NOT NULL,
+  fetched_at INTEGER NOT NULL
+);
 "
 
 pub fn open(path: String) -> Result(sqlight.Connection, String) {

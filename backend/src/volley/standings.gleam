@@ -5,16 +5,12 @@
 import gleam/bool
 import gleam/http
 import gleam/http/request
-import gleam/httpc
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/result
 import gleam/string
-import volley/cp1252
 import volley/ffvb
-
-const host = "www.ffvbbeach.org"
 
 const standings_path = "/ffvbapp/resu/planning_club_class.php"
 
@@ -57,30 +53,21 @@ pub type Table {
   )
 }
 
-pub fn fetch(club: String) -> Result(List(Table), String) {
-  let req =
-    ffvb.request(http.Get, standings_path)
-    |> request.set_query([#("cnclub", club)])
-    |> request.set_body(<<>>)
+pub fn download(club: String) -> Result(String, String) {
+  ffvb.request(http.Get, standings_path)
+  |> request.set_query([#("cnclub", club)])
+  |> ffvb.download
+}
 
-  let config =
-    httpc.configure()
-    |> httpc.follow_redirects(True)
-    |> httpc.timeout(20_000)
-
-  use response <- result.try(
-    httpc.dispatch_bits(config, req)
-    |> result.replace_error("could not reach " <> host),
-  )
-
-  case response.status {
-    200 ->
-      case parse(cp1252.decode(response.body), club) {
-        [] -> Error("upstream returned no standings")
-        tables -> Ok(tables)
-      }
-    status -> Error("upstream returned HTTP " <> string.inspect(status))
+pub fn read(html: String, club: String) -> Result(List(Table), String) {
+  case parse(html, club) {
+    [] -> Error("upstream returned no standings")
+    tables -> Ok(tables)
   }
+}
+
+pub fn fetch(club: String) -> Result(List(Table), String) {
+  download(club) |> result.try(read(_, club))
 }
 
 pub fn parse(html: String, club: String) -> List(Table) {
